@@ -1,0 +1,176 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const vscodeDir = path.resolve(__dirname, "..");
+const testdataDir = path.resolve(vscodeDir, "..", "testdata");
+
+const require = createRequire(import.meta.url);
+const { buildArgs, resolveBinary, SearchRunner } = require(
+  path.join(vscodeDir, "dist", "core.cjs")
+);
+
+test("buildArgs constructs expected dripgrep CLI flags and -- separator", () => {
+  const args = buildArgs(
+    {
+      searchId: 1,
+      pattern: "-42|Germany",
+      matchCase: false,
+      useRegex: true,
+      scope: "values",
+      columns: "first_name, email ",
+      folderFilter: "",
+      respectGitignore: true,
+    },
+    ["/tmp/data"],
+    { maxMatchesPerFile: 50, threads: 4 }
+  );
+
+  assert.deepEqual(args, [
+    "--json",
+    "-i",
+    "--values-only",
+    "-c",
+    "first_name",
+    "-c",
+    "email",
+    "-m",
+    "50",
+    "--respect-gitignore",
+    "-j",
+    "4",
+    "--",
+    "-42|Germany",
+    "/tmp/data",
+  ]);
+});
+
+test("buildArgs respects matchCase, fixed strings, and schema-only scope", () => {
+  const args = buildArgs(
+    {
+      searchId: 2,
+      pattern: "a+b",
+      matchCase: true,
+      useRegex: false,
+      scope: "schema",
+      columns: "",
+      folderFilter: "",
+      respectGitignore: false,
+    },
+    ["/tmp/a", "/tmp/b"],
+    { maxMatchesPerFile: 0, threads: 0 }
+  );
+
+  assert.deepEqual(args, [
+    "--json",
+    "-F",
+    "--schema-only",
+    "--",
+    "a+b",
+    "/tmp/a",
+    "/tmp/b",
+  ]);
+});
+
+test("resolveBinary discovers sibling dripgrep/target/debug/dripgrep and explicit configured path", () => {
+  const res = resolveBinary({
+    configuredPath: "",
+    extensionPath: vscodeDir,
+    pathEnv: "",
+  });
+
+  assert.ok(res.resolved, `expected binary to be found, searched: ${res.searched.join(", ")}`);
+  assert.ok(
+    res.resolved.source === "workspace_dev" || res.resolved.source === "bundled"
+  );
+  assert.ok(fs.existsSync(res.resolved.command));
+
+  const explicit = resolveBinary({
+    configuredPath: res.resolved.command,
+    extensionPath: "/nonexistent",
+    pathEnv: "",
+  });
+  assert.equal(explicit.resolved?.source, "config");
+  assert.equal(explicit.resolved?.command, res.resolved.command);
+});
+
+test("SearchRunner streams dripgrep --json events and supports cancellation", async () => {
+  const { resolved } = resolveBinary({
+    configuredPath: "",
+    extensionPath: vscodeDir,
+    pathEnv: "",
+  });
+  assert.ok(resolved, "dripgrep binary must exist for live end-to-end test");
+
+  const runner = new SearchRunner();
+  const events = [];
+
+  const done = await new Promise((resolve, reject) => {
+    const args = buildArgs(
+      {
+        searchId: 10,
+        pattern: "Frances|email",
+        matchCase: true,
+        useRegex: true,
+        scope: "all",
+        columns: "",
+        folderFilter: "",
+        respectGitignore: false,
+      },
+      [testdataDir],
+      { maxMatchesPerFile: 3, threads: 2 }
+    );
+
+    runner.start(resolved.command, args, 10, {
+      onEvents: (searchId, batch) => {
+        assert.equal(searchId, 10);
+        events.push(...batch);
+      },
+      onDone: resolve,
+      onError: (_id, msg) => reject(new Error(msg)),
+    });
+  });
+
+  assert.equal(done.cancelled, false);
+  assert.equal(done.exitCode, 0);
+
+  const begins = events.filter((e) => e.type === "begin");
+  const matches = events.filter((e) => e.type === "match");
+  const ends = events.filter((e) => e.type === "end");
+
+  assert.ok(begins.length >= 4);
+  assert.equal(begins.length, ends.length);
+  assert.ok(matches.some((m) => m.kind === "schema" && m.column === "email"));
+  assert.ok(matches.some((m) => m.kind === "value" && m.value === "Frances"));
+
+  // Cancellation test: start a search and cancel immediately
+  const cancelResult = await new Promise((resolve, reject) => {
+    const args = buildArgs(
+      {
+        searchId: 11,
+        pattern: ".*",
+        matchCase: true,
+        useRegex: true,
+        scope: "all",
+        columns: "",
+        folderFilter: "",
+        respectGitignore: false,
+      },
+      [testdataDir],
+      { maxMatchesPerFile: 200, threads: 1 }
+    );
+
+    runner.start(resolved.command, args, 11, {
+      onEvents: () => {},
+      onDone: resolve,
+      onError: (_id, msg) => reject(new Error(msg)),
+    });
+    runner.cancel();
+  });
+
+  assert.equal(cancelResult.cancelled, true);
+});

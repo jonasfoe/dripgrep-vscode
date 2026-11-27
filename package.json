@@ -1,0 +1,130 @@
+{
+  "name": "dripgrep",
+  "displayName": "DripGrep — Data Search",
+  "description": "Fast regex and schema search across Parquet, Arrow/Feather, and structured data files, powered by dripgrep",
+  "version": "0.1.0",
+  "publisher": "dripgrep",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jonasfoe/dripgrep-vscode"
+  },
+  "homepage": "https://github.com/jonasfoe/dripgrep-vscode#readme",
+  "bugs": {
+    "url": "https://github.com/jonasfoe/dripgrep-vscode/issues"
+  },
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Other",
+    "Data Science"
+  ],
+  "keywords": [
+    "parquet",
+    "arrow",
+    "feather",
+    "data search",
+    "ripgrep",
+    "dripgrep",
+    "dripview",
+    "analytics",
+    "data science"
+  ],
+  "main": "./dist/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onView:dripgrep.searchView",
+    "onCommand:dripgrep.focusSearch",
+    "onCommand:dripgrep.searchInFolder"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "dripgrep",
+          "title": "Data Search",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "dripgrep": [
+        {
+          "type": "webview",
+          "id": "dripgrep.searchView",
+          "name": "Data Search"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "dripgrep.focusSearch",
+        "title": "DripGrep: Focus Data Search"
+      },
+      {
+        "command": "dripgrep.searchInFolder",
+        "title": "Search Data in Folder..."
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "dripgrep.searchInFolder",
+          "when": "explorerResourceIsFolder",
+          "group": "7_modification"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "dripgrep.focusSearch",
+        "key": "ctrl+shift+alt+f",
+        "mac": "cmd+shift+alt+f"
+      }
+    ],
+    "configuration": {
+      "title": "DripGrep",
+      "properties": {
+        "dripgrep.binaryPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional path to the dripgrep (or dg) CLI binary. Leave empty for automatic discovery."
+        },
+        "dripgrep.maxMatchesPerFile": {
+          "type": "number",
+          "default": 200,
+          "minimum": 1,
+          "description": "Maximum matches reported per file (-m)."
+        },
+        "dripgrep.respectGitignore": {
+          "type": "boolean",
+          "default": false,
+          "description": "Respect .gitignore and .ignore rules when searching (disabled by default so gitignored datasets are searchable)."
+        },
+        "dripgrep.threads": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Number of worker threads passed to dripgrep (-j). 0 means automatic."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.config.js",
+    "watch": "node esbuild.config.js --watch",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.webview.json --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "package": "npm run build && vsce package",
+    "vscode:prepublish": "node esbuild.config.js --production"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.100.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  }
+}

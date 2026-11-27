@@ -1,0 +1,241 @@
+import { ChildProcess, spawn } from "child_process";
+import type { SearchEvent, SearchRequest } from "./shared/types";
+
+export interface BuildArgsOptions {
+  maxMatchesPerFile?: number;
+  threads?: number;
+}
+
+/**
+ * Build CLI arguments for spawning `dripgrep --json`.
+ */
+export function buildArgs(
+  request: SearchRequest,
+  searchRoots: string[],
+  options: BuildArgsOptions = {}
+): string[] {
+  const args: string[] = ["--json"];
+
+  if (!request.matchCase) {
+    args.push("-i");
+  }
+  if (!request.useRegex) {
+    args.push("-F");
+  }
+
+  if (request.scope === "schema") {
+    args.push("--schema-only");
+  } else if (request.scope === "values") {
+    args.push("--values-only");
+  }
+
+  const cols = request.columns
+    .split(",")
+    .map((c) => c.trim())
+    .filter(Boolean);
+  for (const col of cols) {
+    args.push("-c", col);
+  }
+
+  if (options.maxMatchesPerFile && options.maxMatchesPerFile > 0) {
+    args.push("-m", String(Math.floor(options.maxMatchesPerFile)));
+  }
+
+  if (request.respectGitignore) {
+    args.push("--respect-gitignore");
+  }
+
+  if (options.threads && options.threads > 0) {
+    args.push("-j", String(Math.floor(options.threads)));
+  }
+
+  args.push("--", request.pattern, ...searchRoots);
+  return args;
+}
+
+export interface SearchRunCallbacks {
+  onEvents: (searchId: number, events: SearchEvent[]) => void;
+  onDone: (result: {
+    searchId: number;
+    exitCode: number | null;
+    durationMs: number;
+    cancelled: boolean;
+    stderr: string;
+  }) => void;
+  onError: (searchId: number, message: string) => void;
+}
+
+const FLUSH_INTERVAL_MS = 25;
+const FLUSH_BATCH_SIZE = 50;
+
+/**
+ * Spawns `dripgrep --json`, parses streaming NDJSON events across chunk
+ * boundaries, batches UI notifications, and cleanly cancels prior runs.
+ */
+export class SearchRunner {
+  private activeSearchId = 0;
+  private activeChild: ChildProcess | null = null;
+  private cancelledSearchId: number | null = null;
+
+  public start(
+    command: string,
+    args: string[],
+    searchId: number,
+    callbacks: SearchRunCallbacks,
+    cwd?: string
+  ): void {
+    this.cancel();
+    this.activeSearchId = searchId;
+    this.cancelledSearchId = null;
+
+    const startedAt = Date.now();
+    let child: ChildProcess;
+    try {
+      child = spawn(command, args, {
+        cwd,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      callbacks.onError(searchId, `Failed to spawn ${command}: ${msg}`);
+      return;
+    }
+
+    this.activeChild = child;
+
+    let stdoutBuffer = "";
+    let stderrBuffer = "";
+    let pendingEvents: SearchEvent[] = [];
+    let flushTimer: NodeJS.Timeout | null = null;
+    let settled = false;
+
+    const flush = (): void => {
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+      }
+      if (pendingEvents.length === 0) return;
+      if (this.activeSearchId !== searchId || this.cancelledSearchId === searchId) {
+        pendingEvents = [];
+        return;
+      }
+      const batch = pendingEvents;
+      pendingEvents = [];
+      callbacks.onEvents(searchId, batch);
+    };
+
+    const scheduleFlush = (): void => {
+      if (pendingEvents.length >= FLUSH_BATCH_SIZE) {
+        flush();
+        return;
+      }
+      if (!flushTimer) {
+        flushTimer = setTimeout(flush, FLUSH_INTERVAL_MS);
+      }
+    };
+
+    const processLine = (rawLine: string): void => {
+      const line = rawLine.trim();
+      if (!line) return;
+      try {
+        const event = JSON.parse(line) as SearchEvent;
+        pendingEvents.push(event);
+      } catch {
+        // Ignore non-JSON noise if any; stderr captures diagnostics.
+      }
+    };
+
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      if (this.activeSearchId !== searchId || this.cancelledSearchId === searchId) {
+        return;
+      }
+      stdoutBuffer += chunk;
+      let nlIdx = stdoutBuffer.indexOf("\n");
+      while (nlIdx !== -1) {
+        processLine(stdoutBuffer.slice(0, nlIdx));
+        stdoutBuffer = stdoutBuffer.slice(nlIdx + 1);
+        nlIdx = stdoutBuffer.indexOf("\n");
+      }
+      scheduleFlush();
+    });
+
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      stderrBuffer += chunk;
+    });
+
+    child.on("error", (err: Error) => {
+      if (settled) return;
+      settled = true;
+      if (flushTimer) clearTimeout(flushTimer);
+      if (this.activeChild === child) {
+        this.activeChild = null;
+      }
+      if (this.cancelledSearchId === searchId || this.activeSearchId !== searchId) {
+        callbacks.onDone({
+          searchId,
+          exitCode: null,
+          durationMs: Date.now() - startedAt,
+          cancelled: true,
+          stderr: stderrBuffer.trim(),
+        });
+        return;
+      }
+      callbacks.onError(searchId, err.message);
+    });
+
+    child.on("close", (code: number | null) => {
+      if (settled) return;
+      settled = true;
+      if (this.activeChild === child) {
+        this.activeChild = null;
+      }
+      const cancelled =
+        this.cancelledSearchId === searchId || this.activeSearchId !== searchId;
+      if (!cancelled && stdoutBuffer.trim()) {
+        processLine(stdoutBuffer);
+        stdoutBuffer = "";
+      }
+      flush();
+      callbacks.onDone({
+        searchId,
+        exitCode: code,
+        durationMs: Date.now() - startedAt,
+        cancelled,
+        stderr: stderrBuffer.trim(),
+      });
+    });
+  }
+
+  public cancel(): void {
+    const prevId = this.activeSearchId;
+    this.cancelledSearchId = prevId;
+    this.activeSearchId += 1;
+
+    const child = this.activeChild;
+    this.activeChild = null;
+    if (!child || child.killed) return;
+
+    try {
+      child.kill("SIGTERM");
+    } catch {
+      return;
+    }
+
+    const forceKillTimer = setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // Process already exited.
+        }
+      }
+    }, 500);
+    forceKillTimer.unref();
+  }
+
+  public dispose(): void {
+    this.cancel();
+  }
+}

@@ -1,0 +1,746 @@
+import type {
+  DataFormat,
+  HostToWebviewMessage,
+  MatchEvent,
+  MatchSpan,
+  SearchEvent,
+  SearchScope,
+  WarningEvent,
+  WebviewToHostMessage,
+} from "../shared/types";
+
+declare function acquireVsCodeApi(): {
+  postMessage(msg: WebviewToHostMessage): void;
+  getState<T>(): T | undefined;
+  setState<T>(state: T): void;
+};
+
+interface FileResultGroup {
+  path: string;
+  format: DataFormat;
+  matches: MatchEvent[];
+  collapsed: boolean;
+  done: boolean;
+  truncated: boolean;
+}
+
+const vscode = acquireVsCodeApi();
+const utf8Encoder = new TextEncoder();
+
+const state = {
+  nextSearchId: 1,
+  activeSearchId: 0,
+  searching: false,
+  pattern: "",
+  matchCase: false,
+  useRegex: true,
+  scope: "all" as SearchScope,
+  columns: "",
+  folderFilter: "",
+  respectGitignore: false,
+  filtersExpanded: false,
+  warningsExpanded: false,
+  maxMatchesPerFile: 200,
+  binaryAvailable: true,
+  binaryInfo: "",
+  files: new Map<string, FileResultGroup>(),
+  fileOrder: [] as string[],
+  warnings: [] as WarningEvent[],
+  totalMatches: 0,
+  filesSearched: 0,
+  durationMs: null as number | null,
+  errorMessage: "",
+};
+
+let debounceTimer: number | null = null;
+
+// --- DOM Construction ---
+
+const app = document.getElementById("app")!;
+
+const controlsEl = el("div", "controls");
+
+// Search input row + Aa / .* toggles
+const searchRow = el("div", "search-row");
+const inputWrap = el("div", "input-wrap");
+const searchInput = document.createElement("input");
+searchInput.type = "text";
+searchInput.className = "search-input";
+searchInput.placeholder = "Search data (schema & text values)";
+searchInput.setAttribute("aria-label", "Search data pattern");
+
+const matchCaseBtn = toggleButton("Aa", "Match Case", false);
+const regexBtn = toggleButton(".*", "Use Regular Expression", true);
+const toggleGroup = el("div", "input-toggles");
+toggleGroup.append(matchCaseBtn, regexBtn);
+
+inputWrap.append(searchInput, toggleGroup);
+
+const filterToggleBtn = document.createElement("button");
+filterToggleBtn.type = "button";
+filterToggleBtn.className = "icon-btn";
+filterToggleBtn.title = "Toggle Search Filters";
+filterToggleBtn.textContent = "⋯";
+
+searchRow.append(inputWrap, filterToggleBtn);
+
+// Scope pills (All / Schema / Values)
+const scopeRow = el("div", "scope-row");
+const scopeGroup = el("div", "scope-pills");
+const scopeButtons = new Map<SearchScope, HTMLButtonElement>();
+for (const [scope, label] of [
+  ["all", "All"],
+  ["schema", "Schema"],
+  ["values", "Values"],
+] as const) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = scope === state.scope ? "scope-pill active" : "scope-pill";
+  btn.textContent = label;
+  btn.addEventListener("click", () => {
+    state.scope = scope;
+    updateScopeButtons();
+    triggerSearchImmediate();
+  });
+  scopeButtons.set(scope, btn);
+  scopeGroup.appendChild(btn);
+}
+
+const cancelBtn = document.createElement("button");
+cancelBtn.type = "button";
+cancelBtn.className = "cancel-btn hidden";
+cancelBtn.textContent = "Cancel";
+cancelBtn.addEventListener("click", () => {
+  cancelSearch();
+});
+
+scopeRow.append(scopeGroup, cancelBtn);
+
+// Collapsible Filters section
+const filtersPanel = el("div", "filters-panel hidden");
+
+const columnsField = el("label", "filter-field");
+columnsField.appendChild(el("span", "filter-label", "columns to include (comma-separated)"));
+const columnsInput = document.createElement("input");
+columnsInput.type = "text";
+columnsInput.className = "filter-input";
+columnsInput.placeholder = "e.g. email, first_name";
+columnsField.appendChild(columnsInput);
+
+const folderField = el("label", "filter-field");
+folderField.appendChild(el("span", "filter-label", "folder / path to include"));
+const folderInput = document.createElement("input");
+folderInput.type = "text";
+folderInput.className = "filter-input";
+folderInput.placeholder = "e.g. data/ or testdata/userdata1.parquet";
+folderField.appendChild(folderInput);
+
+const gitignoreLabel = el("label", "checkbox-row");
+const gitignoreCheckbox = document.createElement("input");
+gitignoreCheckbox.type = "checkbox";
+gitignoreLabel.append(gitignoreCheckbox, document.createTextNode("Respect .gitignore"));
+
+filtersPanel.append(columnsField, folderField, gitignoreLabel);
+
+controlsEl.append(searchRow, scopeRow, filtersPanel);
+
+// Status & banner area
+const bannerEl = el("div", "banner hidden");
+const statusBar = el("div", "status-bar");
+const statusText = el("span", "status-text");
+statusBar.appendChild(statusText);
+
+const warningsBox = el("div", "warnings-box hidden");
+const resultsEl = el("div", "results");
+
+app.append(controlsEl, bannerEl, statusBar, warningsBox, resultsEl);
+
+// --- Event Listeners ---
+
+searchInput.addEventListener("input", () => {
+  state.pattern = searchInput.value;
+  scheduleSearch();
+});
+
+searchInput.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter") {
+    ev.preventDefault();
+    triggerSearchImmediate();
+  } else if (ev.key === "Escape") {
+    ev.preventDefault();
+    if (state.searching) {
+      cancelSearch();
+    }
+  }
+});
+
+matchCaseBtn.addEventListener("click", () => {
+  state.matchCase = !state.matchCase;
+  matchCaseBtn.classList.toggle("active", state.matchCase);
+  matchCaseBtn.setAttribute("aria-pressed", String(state.matchCase));
+  triggerSearchImmediate();
+});
+
+regexBtn.addEventListener("click", () => {
+  state.useRegex = !state.useRegex;
+  regexBtn.classList.toggle("active", state.useRegex);
+  regexBtn.setAttribute("aria-pressed", String(state.useRegex));
+  triggerSearchImmediate();
+});
+
+filterToggleBtn.addEventListener("click", () => {
+  state.filtersExpanded = !state.filtersExpanded;
+  filtersPanel.classList.toggle("hidden", !state.filtersExpanded);
+  filterToggleBtn.classList.toggle("active", state.filtersExpanded);
+});
+
+columnsInput.addEventListener("input", () => {
+  state.columns = columnsInput.value;
+  scheduleSearch();
+});
+
+folderInput.addEventListener("input", () => {
+  state.folderFilter = folderInput.value;
+  scheduleSearch();
+});
+
+gitignoreCheckbox.addEventListener("change", () => {
+  state.respectGitignore = gitignoreCheckbox.checked;
+  triggerSearchImmediate();
+});
+
+window.addEventListener("message", (ev: MessageEvent<HostToWebviewMessage>) => {
+  handleHostMessage(ev.data);
+});
+
+vscode.postMessage({ type: "ready" });
+renderStatus();
+renderResultsEmptyHint();
+
+// --- Search Control ---
+
+function scheduleSearch(): void {
+  if (debounceTimer !== null) {
+    window.clearTimeout(debounceTimer);
+  }
+  debounceTimer = window.setTimeout(() => {
+    debounceTimer = null;
+    runSearch();
+  }, 250);
+}
+
+function triggerSearchImmediate(): void {
+  if (debounceTimer !== null) {
+    window.clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
+  runSearch();
+}
+
+function runSearch(): void {
+  const searchId = state.nextSearchId++;
+  state.activeSearchId = searchId;
+  state.errorMessage = "";
+  resetResults();
+
+  if (!state.pattern) {
+    state.searching = false;
+    vscode.postMessage({ type: "cancel", searchId });
+    renderStatus();
+    renderResultsEmptyHint();
+    return;
+  }
+
+  state.searching = true;
+  renderStatus();
+
+  vscode.postMessage({
+    type: "search",
+    request: {
+      searchId,
+      pattern: state.pattern,
+      matchCase: state.matchCase,
+      useRegex: state.useRegex,
+      scope: state.scope,
+      columns: state.columns,
+      folderFilter: state.folderFilter,
+      respectGitignore: state.respectGitignore,
+    },
+  });
+}
+
+function cancelSearch(): void {
+  if (!state.searching) return;
+  state.searching = false;
+  vscode.postMessage({ type: "cancel", searchId: state.activeSearchId });
+  renderStatus();
+}
+
+function resetResults(): void {
+  state.files.clear();
+  state.fileOrder = [];
+  state.warnings = [];
+  state.totalMatches = 0;
+  state.filesSearched = 0;
+  state.durationMs = null;
+  warningsBox.classList.add("hidden");
+  warningsBox.replaceChildren();
+  resultsEl.replaceChildren();
+}
+
+// --- Host Messages ---
+
+function handleHostMessage(msg: HostToWebviewMessage): void {
+  switch (msg.type) {
+    case "init": {
+      state.respectGitignore = msg.defaults.respectGitignore;
+      state.maxMatchesPerFile = msg.defaults.maxMatchesPerFile;
+      gitignoreCheckbox.checked = msg.defaults.respectGitignore;
+      state.binaryAvailable = msg.binaryAvailable;
+      state.binaryInfo = msg.binaryInfo;
+      renderBanner();
+      break;
+    }
+
+    case "setFolder": {
+      state.folderFilter = msg.folder;
+      folderInput.value = msg.folder;
+      if (!state.filtersExpanded) {
+        state.filtersExpanded = true;
+        filtersPanel.classList.remove("hidden");
+        filterToggleBtn.classList.add("active");
+      }
+      if (state.pattern) {
+        triggerSearchImmediate();
+      }
+      break;
+    }
+
+    case "focusInput": {
+      searchInput.focus();
+      searchInput.select();
+      break;
+    }
+
+    case "searchStarted": {
+      if (msg.searchId !== state.activeSearchId) return;
+      state.searching = true;
+      renderStatus();
+      break;
+    }
+
+    case "searchEvents": {
+      if (msg.searchId !== state.activeSearchId) return;
+      applyEvents(msg.events);
+      break;
+    }
+
+    case "searchFinished": {
+      if (msg.searchId !== state.activeSearchId) return;
+      state.searching = false;
+      state.durationMs = msg.durationMs;
+      if (msg.exitCode === 2 && msg.stderr) {
+        state.errorMessage = msg.stderr;
+      }
+      renderBanner();
+      renderStatus();
+      if (state.totalMatches === 0 && !state.errorMessage && state.pattern) {
+        renderNoMatches();
+      }
+      break;
+    }
+
+    case "searchError": {
+      if (msg.searchId !== state.activeSearchId) return;
+      state.searching = false;
+      state.errorMessage = msg.message;
+      renderBanner();
+      renderStatus();
+      break;
+    }
+  }
+}
+
+function applyEvents(events: SearchEvent[]): void {
+  const dirtyFiles = new Set<string>();
+  let warningsAdded = false;
+
+  for (const event of events) {
+    switch (event.type) {
+      case "begin": {
+        state.filesSearched += 1;
+        if (!state.files.has(event.path)) {
+          state.files.set(event.path, {
+            path: event.path,
+            format: event.format,
+            matches: [],
+            collapsed: false,
+            done: false,
+            truncated: false,
+          });
+        }
+        break;
+      }
+
+      case "match": {
+        let group = state.files.get(event.path);
+        if (!group) {
+          group = {
+            path: event.path,
+            format: "parquet",
+            matches: [],
+            collapsed: false,
+            done: false,
+            truncated: false,
+          };
+          state.files.set(event.path, group);
+        }
+        if (group.matches.length === 0) {
+          state.fileOrder.push(event.path);
+        }
+        group.matches.push(event);
+        state.totalMatches += 1;
+        dirtyFiles.add(event.path);
+        break;
+      }
+
+      case "end": {
+        const group = state.files.get(event.path);
+        if (group) {
+          group.done = true;
+          const totalInFile =
+            event.stats.schema_matches + event.stats.value_matches;
+          if (totalInFile >= state.maxMatchesPerFile) {
+            group.truncated = true;
+            dirtyFiles.add(event.path);
+          }
+        }
+        break;
+      }
+
+      case "warning": {
+        state.warnings.push(event);
+        warningsAdded = true;
+        break;
+      }
+    }
+  }
+
+  for (const filePath of dirtyFiles) {
+    renderOrUpdateFileGroup(filePath);
+  }
+  if (warningsAdded) {
+    renderWarnings();
+  }
+  renderStatus();
+}
+
+// --- Rendering ---
+
+function updateScopeButtons(): void {
+  for (const [scope, btn] of scopeButtons.entries()) {
+    btn.classList.toggle("active", scope === state.scope);
+  }
+}
+
+function renderBanner(): void {
+  bannerEl.replaceChildren();
+  if (state.errorMessage) {
+    bannerEl.className = "banner error";
+    bannerEl.textContent = state.errorMessage;
+    return;
+  }
+  if (!state.binaryAvailable) {
+    bannerEl.className = "banner warn";
+    bannerEl.textContent = state.binaryInfo;
+    return;
+  }
+  bannerEl.className = "banner hidden";
+}
+
+function renderStatus(): void {
+  cancelBtn.classList.toggle("hidden", !state.searching);
+
+  if (!state.pattern) {
+    statusText.textContent = "Type a regex or text pattern to search data files.";
+    return;
+  }
+
+  const matchedFileCount = state.fileOrder.length;
+  const matchWord = state.totalMatches === 1 ? "result" : "results";
+  const fileWord = matchedFileCount === 1 ? "file" : "files";
+
+  if (state.searching) {
+    statusText.textContent = `Searching… ${state.totalMatches} ${matchWord} in ${matchedFileCount} ${fileWord} (${state.filesSearched} scanned)`;
+  } else {
+    const timePart =
+      state.durationMs !== null ? ` · ${state.durationMs}ms` : "";
+    statusText.textContent = `${state.totalMatches} ${matchWord} in ${matchedFileCount} ${fileWord} (${state.filesSearched} scanned${timePart})`;
+  }
+}
+
+function renderResultsEmptyHint(): void {
+  resultsEl.replaceChildren(
+    el(
+      "div",
+      "empty-hint",
+      "Searches Parquet & Arrow IPC schemas and text columns simultaneously. Supports full regex."
+    )
+  );
+}
+
+function renderNoMatches(): void {
+  resultsEl.replaceChildren(el("div", "empty-hint", "No results found."));
+}
+
+function renderWarnings(): void {
+  if (state.warnings.length === 0) {
+    warningsBox.classList.add("hidden");
+    return;
+  }
+  warningsBox.classList.remove("hidden");
+  warningsBox.replaceChildren();
+
+  const header = document.createElement("button");
+  header.type = "button";
+  header.className = "warnings-header";
+  header.textContent = `${state.warningsExpanded ? "▾" : "▸"} ${state.warnings.length} warning${state.warnings.length === 1 ? "" : "s"}`;
+  header.addEventListener("click", () => {
+    state.warningsExpanded = !state.warningsExpanded;
+    renderWarnings();
+  });
+  warningsBox.appendChild(header);
+
+  if (state.warningsExpanded) {
+    const list = el("div", "warnings-list");
+    for (const w of state.warnings) {
+      const item = el("div", "warning-item");
+      item.textContent = `${shortPath(w.path)}: ${w.message}`;
+      item.title = `${w.path}: ${w.message}`;
+      list.appendChild(item);
+    }
+    warningsBox.appendChild(list);
+  }
+}
+
+function renderOrUpdateFileGroup(filePath: string): void {
+  const group = state.files.get(filePath);
+  if (!group || group.matches.length === 0) return;
+
+  // Clear empty-hint placeholder if present
+  if (resultsEl.firstElementChild?.classList.contains("empty-hint")) {
+    resultsEl.replaceChildren();
+  }
+
+  let container = resultsEl.querySelector<HTMLElement>(
+    `[data-file="${CSS.escape(filePath)}"]`
+  );
+  if (!container) {
+    container = el("div", "file-group");
+    container.dataset.file = filePath;
+    resultsEl.appendChild(container);
+  }
+
+  container.replaceChildren();
+
+  const header = document.createElement("button");
+  header.type = "button";
+  header.className = "file-header";
+  header.title = filePath;
+
+  const chevron = el("span", "chevron", group.collapsed ? "▸" : "▾");
+  const nameEl = el("span", "file-name", basename(filePath));
+  const dirEl = el("span", "file-dir", dirnameLabel(filePath));
+  const formatBadge = el(
+    "span",
+    "format-badge",
+    group.format === "parquet" ? "parquet" : "arrow"
+  );
+  const countBadge = el(
+    "span",
+    "count-badge",
+    group.truncated ? `${group.matches.length}+` : String(group.matches.length)
+  );
+
+  header.append(chevron, nameEl, dirEl, formatBadge, countBadge);
+  header.addEventListener("click", () => {
+    group.collapsed = !group.collapsed;
+    renderOrUpdateFileGroup(filePath);
+  });
+
+  container.appendChild(header);
+
+  if (group.collapsed) return;
+
+  const list = el("div", "match-list");
+  for (const match of group.matches) {
+    list.appendChild(renderMatchRow(match));
+  }
+  container.appendChild(list);
+}
+
+function renderMatchRow(match: MatchEvent): HTMLButtonElement {
+  const rowBtn = document.createElement("button");
+  rowBtn.type = "button";
+  rowBtn.className = "match-row";
+
+  if (match.kind === "schema") {
+    const badge = el("span", "kind-badge schema", "schema");
+    const colEl = el("span", "col-name");
+    appendHighlightedText(colEl, match.column, match.spans, false);
+    const typeEl = el("span", "col-type", `(${match.data_type})`);
+    rowBtn.append(badge, colEl, typeEl);
+    rowBtn.title = `Open schema column ${match.column}`;
+    rowBtn.addEventListener("click", () => {
+      vscode.postMessage({
+        type: "openResult",
+        target: {
+          path: match.path,
+          table: match.table,
+          column: match.column,
+          pattern: state.pattern,
+        },
+      });
+    });
+  } else {
+    const locEl = el("span", "row-loc", `${match.row}:`);
+    const colBadge = el("span", "col-badge", match.column);
+    const valEl = el("span", "val-snippet");
+    appendHighlightedText(valEl, match.value, match.spans, true);
+    rowBtn.append(locEl, colBadge, valEl);
+    rowBtn.title = `Row ${match.row}, Column ${match.column}: ${match.value}`;
+    rowBtn.addEventListener("click", () => {
+      vscode.postMessage({
+        type: "openResult",
+        target: {
+          path: match.path,
+          table: match.table,
+          row: match.row,
+          column: match.column,
+          pattern: state.pattern,
+        },
+      });
+    });
+  }
+
+  return rowBtn;
+}
+
+// --- Helpers ---
+
+function el(tag: string, className: string, text?: string): HTMLElement {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) {
+    node.textContent = text;
+  }
+  return node;
+}
+
+function toggleButton(
+  label: string,
+  title: string,
+  initial: boolean
+): HTMLButtonElement {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = initial ? "toggle-btn active" : "toggle-btn";
+  btn.textContent = label;
+  btn.title = title;
+  btn.setAttribute("aria-pressed", String(initial));
+  return btn;
+}
+
+function basename(filePath: string): string {
+  const idx = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));
+  return idx >= 0 ? filePath.slice(idx + 1) : filePath;
+}
+
+function dirnameLabel(filePath: string): string {
+  const idx = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));
+  if (idx <= 0) return "";
+  const dir = filePath.slice(0, idx);
+  const parts = dir.split(/[\\/]/).filter(Boolean);
+  if (parts.length <= 2) return dir;
+  return `…/${parts.slice(-2).join("/")}`;
+}
+
+function shortPath(filePath: string): string {
+  const dir = dirnameLabel(filePath);
+  const name = basename(filePath);
+  return dir ? `${dir}/${name}` : name;
+}
+
+/**
+ * Convert Rust UTF-8 byte spans into JS UTF-16 code-unit spans.
+ */
+function utf8SpansToUtf16(text: string, spans: MatchSpan[]): MatchSpan[] {
+  if (spans.length === 0) return [];
+  const totalBytes = utf8Encoder.encode(text).length;
+  if (totalBytes === text.length) {
+    // Fast path: pure ASCII
+    return spans;
+  }
+
+  const byteToChar = new Map<number, number>();
+  byteToChar.set(0, 0);
+  let byteOffset = 0;
+  let charOffset = 0;
+  for (const ch of text) {
+    byteOffset += utf8Encoder.encode(ch).length;
+    charOffset += ch.length;
+    byteToChar.set(byteOffset, charOffset);
+  }
+
+  return spans.map((s) => ({
+    start: byteToChar.get(s.start) ?? 0,
+    end: byteToChar.get(s.end) ?? text.length,
+  }));
+}
+
+function appendHighlightedText(
+  container: HTMLElement,
+  text: string,
+  utf8Spans: MatchSpan[],
+  truncateAroundMatch: boolean
+): void {
+  const spans = utf8SpansToUtf16(text, utf8Spans);
+  let displayStart = 0;
+  let displayEnd = text.length;
+  let prefix = "";
+  let suffix = "";
+
+  if (truncateAroundMatch && text.length > 140) {
+    const first = spans[0] ?? { start: 0, end: 0 };
+    displayStart = Math.max(0, first.start - 36);
+    displayEnd = Math.min(text.length, Math.max(first.end + 64, displayStart + 120));
+    if (displayStart > 0) prefix = "…";
+    if (displayEnd < text.length) suffix = "…";
+  }
+
+  if (prefix) {
+    container.appendChild(document.createTextNode(prefix));
+  }
+
+  let cursor = displayStart;
+  for (const span of spans) {
+    const start = Math.max(displayStart, span.start);
+    const end = Math.min(displayEnd, span.end);
+    if (end <= start || start < cursor) continue;
+    if (start > cursor) {
+      container.appendChild(document.createTextNode(text.slice(cursor, start)));
+    }
+    const mark = document.createElement("mark");
+    mark.className = "match-hit";
+    mark.textContent = text.slice(start, end);
+    container.appendChild(mark);
+    cursor = end;
+  }
+
+  if (cursor < displayEnd) {
+    container.appendChild(document.createTextNode(text.slice(cursor, displayEnd)));
+  }
+  if (suffix) {
+    container.appendChild(document.createTextNode(suffix));
+  }
+}

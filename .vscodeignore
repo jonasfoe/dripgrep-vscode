@@ -1,0 +1,11 @@
+.vscode/**
+.vscode-test/**
+src/**
+test/**
+node_modules/**
+tsconfig.json
+tsconfig.webview.json
+esbuild.config.js
+**/*.ts
+**/*.map
+dist/core.cjs
