@@ -76,6 +76,39 @@ test("buildArgs respects matchCase, fixed strings, and schema-only scope", () =>
   ]);
 });
 
+test("buildArgs constructs --where arguments for Col : Value mode", () => {
+  const args = buildArgs(
+    {
+      searchId: 3,
+      mode: "where",
+      pattern: "",
+      whereColumn: " user_id* ",
+      whereValue: "1000",
+      matchCase: false,
+      useRegex: true,
+      scope: "all",
+      columns: "",
+      folderFilter: "",
+      respectGitignore: false,
+    },
+    ["/tmp/data"],
+    { maxMatchesPerFile: 25, threads: 2 }
+  );
+
+  assert.deepEqual(args, [
+    "--json",
+    "-i",
+    "--where",
+    "user_id*:1000",
+    "-m",
+    "25",
+    "-j",
+    "2",
+    "--",
+    "/tmp/data",
+  ]);
+});
+
 test("resolveBinary discovers sibling dripgrep/target/debug/dripgrep and explicit configured path", () => {
   const res = resolveBinary({
     configuredPath: "",
@@ -175,6 +208,40 @@ test("SearchRunner streams dripgrep --json events and supports cancellation", as
   assert.ok(
     nestedMatches.some(
       (m) => m.kind === "schema" && m.column === "roll_num" && m.field_path === "variance"
+    )
+  );
+
+  // Typed --where search (`id:42` in testdata/userdata1.parquet)
+  const whereEvents = [];
+  const whereDone = await new Promise((resolve, reject) => {
+    const args = buildArgs(
+      {
+        searchId: 13,
+        mode: "where",
+        pattern: "",
+        whereColumn: "id",
+        whereValue: "42",
+        matchCase: false,
+        useRegex: true,
+        scope: "all",
+        columns: "",
+        folderFilter: "",
+        respectGitignore: false,
+      },
+      [path.join(testdataDir, "userdata1.parquet")],
+      { maxMatchesPerFile: 10, threads: 1 }
+    );
+    runner.start(resolved.command, args, 13, {
+      onEvents: (_id, batch) => whereEvents.push(...batch),
+      onDone: resolve,
+      onError: (_id, msg) => reject(new Error(msg)),
+    });
+  });
+  assert.equal(whereDone.exitCode, 0);
+  const whereMatches = whereEvents.filter((e) => e.type === "match");
+  assert.ok(
+    whereMatches.some(
+      (m) => m.kind === "value" && m.column === "id" && m.value === "42"
     )
   );
 

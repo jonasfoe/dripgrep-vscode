@@ -5,6 +5,7 @@ import type {
   MatchEvent,
   MatchSpan,
   SearchEvent,
+  SearchMode,
   SearchScope,
   WarningEvent,
   WebviewToHostMessage,
@@ -32,7 +33,10 @@ const state = {
   nextSearchId: 1,
   activeSearchId: 0,
   searching: false,
+  mode: "pattern" as SearchMode,
   pattern: "",
+  whereColumn: "",
+  whereValue: "",
   matchCase: false,
   useRegex: true,
   scope: "all" as SearchScope,
@@ -41,6 +45,7 @@ const state = {
   respectGitignore: false,
   filtersExpanded: false,
   warningsExpanded: false,
+  openSqlPopoutFile: null as string | null,
   maxMatchesPerFile: 200,
   binaryAvailable: true,
   binaryInfo: "",
@@ -61,7 +66,23 @@ const app = document.getElementById("app")!;
 
 const controlsEl = el("div", "controls");
 
-// Search input row + Aa / .* toggles
+// Mode switcher (Text / Regex vs Col : Value)
+const modeRow = el("div", "mode-row");
+const modeTabs = el("div", "mode-tabs");
+const patternModeBtn = document.createElement("button");
+patternModeBtn.type = "button";
+patternModeBtn.className = "mode-tab active";
+patternModeBtn.textContent = "Text / Regex";
+
+const whereModeBtn = document.createElement("button");
+whereModeBtn.type = "button";
+whereModeBtn.className = "mode-tab";
+whereModeBtn.textContent = "Col : Value";
+
+modeTabs.append(patternModeBtn, whereModeBtn);
+modeRow.appendChild(modeTabs);
+
+// Search input row + Aa / .* toggles (plus split Col : Value input)
 const searchRow = el("div", "search-row");
 const inputWrap = el("div", "input-wrap");
 const searchInput = document.createElement("input");
@@ -77,15 +98,33 @@ toggleGroup.append(matchCaseBtn, regexBtn);
 
 inputWrap.append(searchInput, toggleGroup);
 
+const whereWrap = el("div", "where-wrap hidden");
+const whereColInput = document.createElement("input");
+whereColInput.type = "text";
+whereColInput.className = "where-col-input";
+whereColInput.placeholder = "column (e.g. user_id*)";
+whereColInput.setAttribute("aria-label", "Column glob");
+
+const whereColon = el("span", "where-colon", ":");
+
+const whereValInput = document.createElement("input");
+whereValInput.type = "text";
+whereValInput.className = "where-val-input";
+whereValInput.placeholder = "value (e.g. 1000)";
+whereValInput.setAttribute("aria-label", "Typed value");
+
+const whereMatchCaseBtn = toggleButton("Aa", "Match Case (string values)", false);
+whereWrap.append(whereColInput, whereColon, whereValInput, whereMatchCaseBtn);
+
 const filterToggleBtn = document.createElement("button");
 filterToggleBtn.type = "button";
 filterToggleBtn.className = "icon-btn";
 filterToggleBtn.title = "Toggle Search Filters";
 filterToggleBtn.textContent = "⋯";
 
-searchRow.append(inputWrap, filterToggleBtn);
+searchRow.append(inputWrap, whereWrap, filterToggleBtn);
 
-// Scope pills (All / Schema / Values)
+// Scope pills (All / Schema / Values) or Col:Value hint
 const scopeRow = el("div", "scope-row");
 const scopeGroup = el("div", "scope-pills");
 const scopeButtons = new Map<SearchScope, HTMLButtonElement>();
@@ -107,6 +146,12 @@ for (const [scope, label] of [
   scopeGroup.appendChild(btn);
 }
 
+const whereHintEl = el(
+  "span",
+  "where-hint hidden",
+  "Typed match (numbers, bools, strings) · * glob on column"
+);
+
 const cancelBtn = document.createElement("button");
 cancelBtn.type = "button";
 cancelBtn.className = "cancel-btn hidden";
@@ -115,7 +160,7 @@ cancelBtn.addEventListener("click", () => {
   cancelSearch();
 });
 
-scopeRow.append(scopeGroup, cancelBtn);
+scopeRow.append(scopeGroup, whereHintEl, cancelBtn);
 
 // Collapsible Filters section
 const filtersPanel = el("div", "filters-panel hidden");
@@ -143,7 +188,7 @@ gitignoreLabel.append(gitignoreCheckbox, document.createTextNode("Respect .gitig
 
 filtersPanel.append(columnsField, folderField, gitignoreLabel);
 
-controlsEl.append(searchRow, scopeRow, filtersPanel);
+controlsEl.append(modeRow, searchRow, scopeRow, filtersPanel);
 
 // Status & banner area
 const bannerEl = el("div", "banner hidden");
@@ -157,6 +202,27 @@ const resultsEl = el("div", "results");
 app.append(controlsEl, bannerEl, statusBar, warningsBox, resultsEl);
 
 // --- Event Listeners ---
+
+function setSearchMode(mode: SearchMode): void {
+  if (state.mode === mode) return;
+  state.mode = mode;
+  const isWhere = mode === "where";
+  patternModeBtn.classList.toggle("active", !isWhere);
+  whereModeBtn.classList.toggle("active", isWhere);
+  inputWrap.classList.toggle("hidden", isWhere);
+  whereWrap.classList.toggle("hidden", !isWhere);
+  scopeGroup.classList.toggle("hidden", isWhere);
+  whereHintEl.classList.toggle("hidden", !isWhere);
+  if (isWhere) {
+    whereColInput.focus();
+  } else {
+    searchInput.focus();
+  }
+  triggerSearchImmediate();
+}
+
+patternModeBtn.addEventListener("click", () => setSearchMode("pattern"));
+whereModeBtn.addEventListener("click", () => setSearchMode("where"));
 
 searchInput.addEventListener("input", () => {
   state.pattern = searchInput.value;
@@ -175,11 +241,68 @@ searchInput.addEventListener("keydown", (ev) => {
   }
 });
 
-matchCaseBtn.addEventListener("click", () => {
+whereColInput.addEventListener("input", () => {
+  state.whereColumn = whereColInput.value;
+  scheduleSearch();
+});
+
+whereColInput.addEventListener("keydown", (ev) => {
+  if (ev.key === ":") {
+    ev.preventDefault();
+    whereValInput.focus();
+    whereValInput.select();
+  } else if (ev.key === "Enter") {
+    ev.preventDefault();
+    triggerSearchImmediate();
+  } else if (ev.key === "Escape" && state.searching) {
+    ev.preventDefault();
+    cancelSearch();
+  }
+});
+
+whereValInput.addEventListener("input", () => {
+  state.whereValue = whereValInput.value;
+  scheduleSearch();
+});
+
+whereValInput.addEventListener("keydown", (ev) => {
+  if (ev.key === "Backspace" && whereValInput.value === "") {
+    ev.preventDefault();
+    whereColInput.focus();
+  } else if (ev.key === "Enter") {
+    ev.preventDefault();
+    triggerSearchImmediate();
+  } else if (ev.key === "Escape" && state.searching) {
+    ev.preventDefault();
+    cancelSearch();
+  }
+});
+
+function toggleMatchCase(): void {
   state.matchCase = !state.matchCase;
-  matchCaseBtn.classList.toggle("active", state.matchCase);
-  matchCaseBtn.setAttribute("aria-pressed", String(state.matchCase));
+  for (const btn of [matchCaseBtn, whereMatchCaseBtn]) {
+    btn.classList.toggle("active", state.matchCase);
+    btn.setAttribute("aria-pressed", String(state.matchCase));
+  }
   triggerSearchImmediate();
+}
+
+matchCaseBtn.addEventListener("click", toggleMatchCase);
+whereMatchCaseBtn.addEventListener("click", toggleMatchCase);
+
+document.addEventListener("click", (ev) => {
+  if (!state.openSqlPopoutFile) return;
+  const target = ev.target as HTMLElement | null;
+  if (target?.closest(".sql-popout") || target?.closest(".sql-popout-trigger")) {
+    return;
+  }
+  closeSqlPopout();
+});
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && state.openSqlPopoutFile) {
+    closeSqlPopout();
+  }
 });
 
 regexBtn.addEventListener("click", () => {
@@ -238,13 +361,19 @@ function triggerSearchImmediate(): void {
   runSearch();
 }
 
+function hasActiveQuery(): boolean {
+  return state.mode === "where"
+    ? Boolean(state.whereColumn.trim()) && state.whereValue !== ""
+    : Boolean(state.pattern);
+}
+
 function runSearch(): void {
   const searchId = state.nextSearchId++;
   state.activeSearchId = searchId;
   state.errorMessage = "";
   resetResults();
 
-  if (!state.pattern) {
+  if (!hasActiveQuery()) {
     state.searching = false;
     vscode.postMessage({ type: "cancel", searchId });
     renderStatus();
@@ -259,7 +388,10 @@ function runSearch(): void {
     type: "search",
     request: {
       searchId,
+      mode: state.mode,
       pattern: state.pattern,
+      whereColumn: state.whereColumn,
+      whereValue: state.whereValue,
       matchCase: state.matchCase,
       useRegex: state.useRegex,
       scope: state.scope,
@@ -281,6 +413,7 @@ function resetResults(): void {
   state.files.clear();
   state.fileOrder = [];
   state.warnings = [];
+  state.openSqlPopoutFile = null;
   state.totalMatches = 0;
   state.filesSearched = 0;
   state.durationMs = null;
@@ -311,15 +444,20 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
         filtersPanel.classList.remove("hidden");
         filterToggleBtn.classList.add("active");
       }
-      if (state.pattern) {
+      if (hasActiveQuery()) {
         triggerSearchImmediate();
       }
       break;
     }
 
     case "focusInput": {
-      searchInput.focus();
-      searchInput.select();
+      if (state.mode === "where") {
+        whereColInput.focus();
+        whereColInput.select();
+      } else {
+        searchInput.focus();
+        searchInput.select();
+      }
       break;
     }
 
@@ -345,7 +483,7 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
       }
       renderBanner();
       renderStatus();
-      if (state.totalMatches === 0 && !state.errorMessage && state.pattern) {
+      if (state.totalMatches === 0 && !state.errorMessage && hasActiveQuery()) {
         renderNoMatches();
       }
       break;
@@ -464,8 +602,11 @@ function renderBanner(): void {
 function renderStatus(): void {
   cancelBtn.classList.toggle("hidden", !state.searching);
 
-  if (!state.pattern) {
-    statusText.textContent = "Type a regex or text pattern to search data files.";
+  if (!hasActiveQuery()) {
+    statusText.textContent =
+      state.mode === "where"
+        ? "Enter a column glob and typed value (e.g. user_id* : 1000)."
+        : "Type a regex or text pattern to search data files.";
     return;
   }
 
@@ -483,13 +624,11 @@ function renderStatus(): void {
 }
 
 function renderResultsEmptyHint(): void {
-  resultsEl.replaceChildren(
-    el(
-      "div",
-      "empty-hint",
-      "Searches structured data schemas, metadata, and text columns simultaneously. Supports full regex."
-    )
-  );
+  const hint =
+    state.mode === "where"
+      ? "Matches typed values (integers, floats, booleans, strings) across columns matching the glob. Skips files without matching columns via schema headers."
+      : "Searches structured data schemas, metadata, and text columns simultaneously. Supports full regex.";
+  resultsEl.replaceChildren(el("div", "empty-hint", hint));
 }
 
 function renderNoMatches(): void {
@@ -533,6 +672,151 @@ function formatColumnLabel(column: string, fieldPath?: string): string {
     : `${column}.${fieldPath}`;
 }
 
+function closeSqlPopout(): void {
+  const prev = state.openSqlPopoutFile;
+  if (!prev) return;
+  state.openSqlPopoutFile = null;
+  renderOrUpdateFileGroup(prev);
+}
+
+function renderSqlPopout(group: FileResultGroup, hasValueMatches: boolean): HTMLElement {
+  const popout = el("div", "sql-popout");
+  const uniqueRows = new Set(
+    group.matches
+      .filter((m): m is Extract<MatchEvent, { kind: "value" }> => m.kind === "value")
+      .map((m) => m.row)
+  );
+
+  // Variant 1: Exact matched rows (row-ID IN (...))
+  const exactSec = el("div", "sql-popout-section");
+  const exactHeader = el("div", "sql-popout-title", "Matched rows (exact)");
+  const exactMeta = el(
+    "div",
+    group.truncated ? "sql-popout-note warn" : "sql-popout-note",
+    !hasValueMatches
+      ? "Schema preview (top 100 rows, matched columns pinned)"
+      : group.truncated
+      ? `⚠ Capped at first ${uniqueRows.size} matched row${uniqueRows.size === 1 ? "" : "s"}`
+      : `Exact · ${uniqueRows.size} matched row${uniqueRows.size === 1 ? "" : "s"}`
+  );
+  const exactBtns = el("div", "sql-popout-actions");
+
+  const copyExactBtn = document.createElement("button");
+  copyExactBtn.type = "button";
+  copyExactBtn.className = "popout-btn";
+  copyExactBtn.textContent = "Copy SQL";
+  copyExactBtn.addEventListener("click", () => {
+    closeSqlPopout();
+    vscode.postMessage({
+      type: "copySql",
+      scope: "file",
+      path: group.path,
+      format: group.format,
+      matches: group.matches,
+      truncated: group.truncated,
+      mode: "exact",
+      searchMode: state.mode,
+      pattern: state.pattern,
+      whereColumn: state.whereColumn,
+      whereValue: state.whereValue,
+      useRegex: state.useRegex,
+      matchCase: state.matchCase,
+    });
+  });
+
+  const openExactBtn = document.createElement("button");
+  openExactBtn.type = "button";
+  openExactBtn.className = "popout-btn primary";
+  openExactBtn.textContent = "Open in Viewer";
+  openExactBtn.addEventListener("click", () => {
+    closeSqlPopout();
+    vscode.postMessage({
+      type: "openFileMatches",
+      path: group.path,
+      format: group.format,
+      matches: group.matches,
+      truncated: group.truncated,
+      sqlMode: "exact",
+      searchMode: state.mode,
+      pattern: state.pattern,
+      whereColumn: state.whereColumn,
+      whereValue: state.whereValue,
+      useRegex: state.useRegex,
+      matchCase: state.matchCase,
+    });
+  });
+
+  exactBtns.append(copyExactBtn, openExactBtn);
+  exactSec.append(exactHeader, exactMeta, exactBtns);
+  popout.appendChild(exactSec);
+
+  // Variant 2: Full-file filter (uncapped)
+  if (hasValueMatches) {
+    const fullSec = el("div", "sql-popout-section");
+    const fullHeader = el("div", "sql-popout-title", "Full-file filter (uncapped)");
+    const isRegexNote = state.mode === "pattern" && state.useRegex;
+    const fullMeta = el(
+      "div",
+      isRegexNote ? "sql-popout-note warn" : "sql-popout-note",
+      isRegexNote
+        ? "⚠ Uses DuckDB RE2 regexp_matches(); may differ from dripgrep (Rust regex) on Unicode \\w/\\b or nested types."
+        : "Uncapped · filters entire file across hit columns"
+    );
+    const fullBtns = el("div", "sql-popout-actions");
+
+    const copyFullBtn = document.createElement("button");
+    copyFullBtn.type = "button";
+    copyFullBtn.className = "popout-btn";
+    copyFullBtn.textContent = "Copy SQL";
+    copyFullBtn.addEventListener("click", () => {
+      closeSqlPopout();
+      vscode.postMessage({
+        type: "copySql",
+        scope: "file",
+        path: group.path,
+        format: group.format,
+        matches: group.matches,
+        truncated: group.truncated,
+        mode: "full_filter",
+        searchMode: state.mode,
+        pattern: state.pattern,
+        whereColumn: state.whereColumn,
+        whereValue: state.whereValue,
+        useRegex: state.useRegex,
+        matchCase: state.matchCase,
+      });
+    });
+
+    const openFullBtn = document.createElement("button");
+    openFullBtn.type = "button";
+    openFullBtn.className = "popout-btn primary";
+    openFullBtn.textContent = "Open in Viewer";
+    openFullBtn.addEventListener("click", () => {
+      closeSqlPopout();
+      vscode.postMessage({
+        type: "openFileMatches",
+        path: group.path,
+        format: group.format,
+        matches: group.matches,
+        truncated: group.truncated,
+        sqlMode: "full_filter",
+        searchMode: state.mode,
+        pattern: state.pattern,
+        whereColumn: state.whereColumn,
+        whereValue: state.whereValue,
+        useRegex: state.useRegex,
+        matchCase: state.matchCase,
+      });
+    });
+
+    fullBtns.append(copyFullBtn, openFullBtn);
+    fullSec.append(fullHeader, fullMeta, fullBtns);
+    popout.appendChild(fullSec);
+  }
+
+  return popout;
+}
+
 function renderOrUpdateFileGroup(filePath: string): void {
   const group = state.files.get(filePath);
   if (!group || group.matches.length === 0) return;
@@ -574,53 +858,27 @@ function renderOrUpdateFileGroup(filePath: string): void {
   });
 
   const actions = el("div", "file-actions");
+  if (state.openSqlPopoutFile === group.path) {
+    actions.classList.add("pinned");
+  }
   if (caps.duckdbQueryable && hasQueryableMatches) {
-    const sqlBtn = document.createElement("button");
-    sqlBtn.type = "button";
-    sqlBtn.className = "action-pill";
-    sqlBtn.textContent = "SQL";
-    sqlBtn.title = group.truncated
-      ? "Copy DuckDB SQL for matched rows (capped)"
-      : "Copy DuckDB SQL for matched rows";
-    sqlBtn.addEventListener("click", () => {
-      vscode.postMessage({
-        type: "copySql",
-        scope: "file",
-        path: group.path,
-        format: group.format,
-        matches: group.matches,
-        truncated: group.truncated,
-        mode: "exact",
-        pattern: state.pattern,
-        useRegex: state.useRegex,
-        matchCase: state.matchCase,
-      });
+    const sqlPopBtn = document.createElement("button");
+    sqlPopBtn.type = "button";
+    sqlPopBtn.className =
+      state.openSqlPopoutFile === group.path
+        ? "action-pill sql-popout-trigger active"
+        : "action-pill sql-popout-trigger";
+    sqlPopBtn.textContent = "SQL ▾";
+    sqlPopBtn.title = "SQL options (exact matched rows vs. full-file filter)";
+    sqlPopBtn.addEventListener("click", () => {
+      const prev = state.openSqlPopoutFile;
+      state.openSqlPopoutFile = prev === group.path ? null : group.path;
+      if (prev && prev !== group.path) {
+        renderOrUpdateFileGroup(prev);
+      }
+      renderOrUpdateFileGroup(group.path);
     });
-    actions.appendChild(sqlBtn);
-
-    if (group.truncated && hasValueMatches) {
-      const fullSqlBtn = document.createElement("button");
-      fullSqlBtn.type = "button";
-      fullSqlBtn.className = "action-pill";
-      fullSqlBtn.textContent = "SQL*";
-      fullSqlBtn.title =
-        "Copy uncapped full-file DuckDB SQL filter (approximate for regex)";
-      fullSqlBtn.addEventListener("click", () => {
-        vscode.postMessage({
-          type: "copySql",
-          scope: "file",
-          path: group.path,
-          format: group.format,
-          matches: group.matches,
-          truncated: group.truncated,
-          mode: "full_filter",
-          pattern: state.pattern,
-          useRegex: state.useRegex,
-          matchCase: state.matchCase,
-        });
-      });
-      actions.appendChild(fullSqlBtn);
-    }
+    actions.appendChild(sqlPopBtn);
 
     const openAllBtn = document.createElement("button");
     openAllBtn.type = "button";
@@ -634,7 +892,11 @@ function renderOrUpdateFileGroup(filePath: string): void {
         format: group.format,
         matches: group.matches,
         truncated: group.truncated,
+        sqlMode: "exact",
+        searchMode: state.mode,
         pattern: state.pattern,
+        whereColumn: state.whereColumn,
+        whereValue: state.whereValue,
         useRegex: state.useRegex,
         matchCase: state.matchCase,
       });
@@ -651,6 +913,10 @@ function renderOrUpdateFileGroup(filePath: string): void {
 
   headerRow.append(header, actions, formatBadge, countBadge);
   container.appendChild(headerRow);
+
+  if (state.openSqlPopoutFile === group.path) {
+    container.appendChild(renderSqlPopout(group, hasValueMatches));
+  }
 
   if (group.collapsed) return;
 

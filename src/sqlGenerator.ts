@@ -152,6 +152,8 @@ export function generateFileSql(opts: {
   useRegex: boolean;
   matchCase: boolean;
   mode?: "exact" | "full_filter";
+  searchMode?: "pattern" | "where";
+  whereValue?: string;
 }): SqlQueryResult | null {
   if (!getFormatCapabilities(opts.format).duckdbQueryable) {
     return null;
@@ -251,6 +253,40 @@ export function generateFileSql(opts: {
   );
   const selectList = buildPinnedSelect(hitColumns);
   const hasNested = valueMatches.some((m) => Boolean(m.field_path));
+
+  if (opts.searchMode === "where") {
+    const rawVal = opts.whereValue ?? "";
+    const hasGlob = rawVal.includes("*") || rawVal.includes("?");
+    const predicates = hitColumns.map((col) => {
+      const expr = `CAST(${quoteIdent(col)} AS VARCHAR)`;
+      if (hasGlob) {
+        const likePat = rawVal
+          .replace(/\\/g, "\\\\")
+          .replace(/%/g, "\\%")
+          .replace(/_/g, "\\_")
+          .replace(/\*/g, "%")
+          .replace(/\?/g, "_");
+        return opts.matchCase
+          ? `${expr} LIKE ${escapeSqlString(likePat)} ESCAPE '\\'`
+          : `${expr} ILIKE ${escapeSqlString(likePat)} ESCAPE '\\'`;
+      }
+      return opts.matchCase
+        ? `${expr} = ${escapeSqlString(rawVal)}`
+        : `lower(${expr}) = lower(${escapeSqlString(rawVal)})`;
+    });
+    const nestedComment = hasNested
+      ? "-- Note: nested column values are matched via CAST(... AS VARCHAR).\n"
+      : "";
+    return {
+      sql: `${header}${nestedComment}SELECT ${selectList}\nFROM ${from}\nWHERE ${predicates.join("\n   OR ")};`,
+      approximate: hasNested,
+      truncated: false,
+      warning: hasNested
+        ? "Copied full-file predicate (nested columns are cast to VARCHAR)."
+        : undefined,
+    };
+  }
+
   const escapedPattern = escapeSqlString(opts.pattern);
 
   const predicates = hitColumns.map((col) => {

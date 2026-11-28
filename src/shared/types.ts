@@ -19,6 +19,8 @@ export type DataFormat =
 
 export type SearchScope = "all" | "schema" | "values";
 
+export type SearchMode = "pattern" | "where";
+
 export interface MatchSpan {
   start: number;
   end: number;
@@ -90,7 +92,10 @@ export type SearchEvent = BeginEvent | MatchEvent | WarningEvent | EndEvent;
 
 export interface SearchRequest {
   searchId: number;
+  mode?: SearchMode;
   pattern: string;
+  whereColumn?: string;
+  whereValue?: string;
   matchCase: boolean;
   useRegex: boolean;
   scope: SearchScope;
@@ -124,7 +129,11 @@ export type WebviewToHostMessage =
       table?: string | null;
       matches: MatchEvent[];
       truncated: boolean;
+      sqlMode?: "exact" | "full_filter";
+      searchMode?: SearchMode;
       pattern: string;
+      whereColumn?: string;
+      whereValue?: string;
       useRegex: boolean;
       matchCase: boolean;
     }
@@ -137,7 +146,10 @@ export type WebviewToHostMessage =
       matches: MatchEvent[];
       truncated: boolean;
       mode: "exact" | "full_filter";
+      searchMode?: SearchMode;
       pattern: string;
+      whereColumn?: string;
+      whereValue?: string;
       useRegex: boolean;
       matchCase: boolean;
     }

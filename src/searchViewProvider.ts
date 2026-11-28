@@ -252,6 +252,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
         const effectiveTable =
           valueMatches[0]?.table ?? schemaMatches[0]?.table ?? msg.table ?? undefined;
 
+        const sqlMode = msg.sqlMode ?? "exact";
         const sqlRes = generateFileSql({
           path: msg.path,
           format: msg.format,
@@ -261,14 +262,21 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
           pattern: msg.pattern,
           useRegex: msg.useRegex,
           matchCase: msg.matchCase,
-          mode: "exact",
+          mode: sqlMode,
+          searchMode: msg.searchMode,
+          whereValue: msg.whereValue,
         });
+
+        if (sqlRes?.approximate && sqlRes.warning) {
+          void vscode.window.showWarningMessage(sqlRes.warning);
+        }
 
         const dataTarget: DataTargetV1 = {
           version: 1,
           kind: rows.length > 0 ? "value" : "schema",
           table: effectiveTable,
-          rows: rows.length > 0 ? rows : undefined,
+          rows:
+            sqlMode === "exact" && rows.length > 0 ? rows : undefined,
           column: firstCol,
           query: msg.pattern
             ? {
@@ -307,6 +315,8 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
                 useRegex: msg.useRegex,
                 matchCase: msg.matchCase,
                 mode: msg.mode,
+                searchMode: msg.searchMode,
+                whereValue: msg.whereValue,
               });
 
         if (!sqlRes) {
@@ -349,8 +359,11 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
   }
 
   private startSearch(request: SearchRequest): void {
-    const pattern = request.pattern;
-    if (!pattern) {
+    const isEmptyQuery =
+      request.mode === "where"
+        ? !request.whereColumn?.trim() || (request.whereValue ?? "") === ""
+        : !request.pattern;
+    if (isEmptyQuery) {
       this.runner.cancel();
       this.postMessage({
         type: "searchFinished",

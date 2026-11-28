@@ -19,14 +19,21 @@ export function buildArgs(
   if (!request.matchCase) {
     args.push("-i");
   }
-  if (!request.useRegex) {
-    args.push("-F");
-  }
 
-  if (request.scope === "schema") {
-    args.push("--schema-only");
-  } else if (request.scope === "values") {
-    args.push("--values-only");
+  if (request.mode === "where") {
+    const colGlob = (request.whereColumn ?? "").trim();
+    const val = request.whereValue ?? "";
+    args.push("--where", `${colGlob}:${val}`);
+  } else {
+    if (!request.useRegex) {
+      args.push("-F");
+    }
+
+    if (request.scope === "schema") {
+      args.push("--schema-only");
+    } else if (request.scope === "values") {
+      args.push("--values-only");
+    }
   }
 
   const cols = request.columns
@@ -49,7 +56,11 @@ export function buildArgs(
     args.push("-j", String(Math.floor(options.threads)));
   }
 
-  args.push("--", request.pattern, ...searchRoots);
+  if (request.mode === "where") {
+    args.push("--", ...searchRoots);
+  } else {
+    args.push("--", request.pattern, ...searchRoots);
+  }
   return args;
 }
 

@@ -208,6 +208,62 @@ test("generateFileSql handles exact row IDs, truncation notes, and RE2 regex cav
   assert.ok(literalFull);
   assert.equal(literalFull.approximate, false);
   assert.ok(literalFull.sql.includes("contains(CAST(\"email\" AS VARCHAR), 'berlin')"));
+
+  const whereFull = generateFileSql({
+    path: "/tmp/users.parquet",
+    format: "parquet",
+    matches: [
+      {
+        type: "match",
+        path: "/tmp/users.parquet",
+        table: null,
+        kind: "value",
+        row: 0,
+        column: "user_id",
+        value: "1000",
+        spans: [{ start: 0, end: 4 }],
+      },
+    ],
+    truncated: true,
+    mode: "full_filter",
+    searchMode: "where",
+    pattern: "",
+    whereValue: "1000",
+    useRegex: false,
+    matchCase: true,
+  });
+  assert.ok(whereFull);
+  assert.equal(whereFull.approximate, false);
+  assert.ok(whereFull.sql.includes("CAST(\"user_id\" AS VARCHAR) = '1000'"));
+
+  const whereGlob = generateFileSql({
+    path: "/tmp/users.parquet",
+    format: "parquet",
+    matches: [
+      {
+        type: "match",
+        path: "/tmp/users.parquet",
+        table: null,
+        kind: "value",
+        row: 0,
+        column: "user_id",
+        value: "usr_1000",
+        spans: [{ start: 0, end: 8 }],
+      },
+    ],
+    truncated: true,
+    mode: "full_filter",
+    searchMode: "where",
+    pattern: "",
+    whereValue: "usr_1*",
+    useRegex: false,
+    matchCase: false,
+  });
+  assert.ok(whereGlob);
+  assert.equal(whereGlob.approximate, false);
+  assert.ok(
+    whereGlob.sql.includes("CAST(\"user_id\" AS VARCHAR) ILIKE 'usr\\_1%' ESCAPE '\\'")
+  );
 });
 
 test("discoverViewers and resolveViewer implement dataViewerDeepLink v1 priority and overrides", () => {

@@ -49,10 +49,11 @@ export interface DataTargetV1 {
 }
 ```
 
-### Indexing Contract
+### Indexing & `file + sql` Contract
 
 - `row` and `rows` are **0-based** data row indices (excluding header lines).
 - `column` is always the **top-level** column name; nested location details live in `fieldPath`.
+- For **file-level handovers** (where `sql` is supplied without `row`), SQL-capable viewers should prefer executing `target.sql` directly when present (falling back to synthesizing a query from `rows` only when `sql` is omitted). For **single-row handovers** (`row` set), viewers should jump to `row` inside the full table so surrounding rows remain visible.
 
 ## 3. Minimal Reference Handler (~15 lines)
 
