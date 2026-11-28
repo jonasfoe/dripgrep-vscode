@@ -1,6 +1,11 @@
 export { resolveBinary } from "./binaryResolver";
 export { buildArgs, querySupportedFormats, SearchRunner } from "./searchRunner";
 export { computeFormatFilters, DEFAULT_FORMAT_SPECS } from "./shared/formats";
+export {
+  collapseOneLayer,
+  expandOneLayer,
+  getTreeFoldCapabilities,
+} from "./shared/treeFold";
 export { getFormatCapabilities } from "./capabilities";
 export {
   DATA_SEARCH_SOURCE_PROTOCOL_VERSION,

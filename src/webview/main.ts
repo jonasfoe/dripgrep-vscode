@@ -1,5 +1,11 @@
 import { getFormatCapabilities } from "../capabilities";
 import { computeFormatFilters, DEFAULT_FORMAT_SPECS } from "../shared/formats";
+import {
+  collapseOneLayer,
+  expandOneLayer,
+  getTreeFoldCapabilities,
+  type FoldableGroup,
+} from "../shared/treeFold";
 import type {
   DataFormat,
   DbProviderStatus,
@@ -28,6 +34,7 @@ interface FileResultGroup {
   displayDetail?: string;
   matches: MatchEvent[];
   collapsed: boolean;
+  collapsedTables: Set<string>;
   done: boolean;
   truncated: boolean;
 }
@@ -745,6 +752,7 @@ function applyEvents(events: SearchEvent[]): void {
             displayDetail: event.displayDetail,
             matches: [],
             collapsed: false,
+            collapsedTables: new Set<string>(),
             done: false,
             truncated: false,
           });
@@ -764,6 +772,7 @@ function applyEvents(events: SearchEvent[]): void {
             format: "parquet",
             matches: [],
             collapsed: false,
+            collapsedTables: new Set<string>(),
             done: false,
             truncated: false,
           };
@@ -1160,18 +1169,95 @@ function renderStatus(): void {
     statusText.textContent = `${state.totalMatches} ${matchWord} in ${matchedFileCount} ${fileWord} (${state.filesSearched} scanned${timePart})`;
   }
 
-  if (state.pendingDbQuery) {
-    const queryDbBtn = document.createElement("button");
-    queryDbBtn.type = "button";
-    queryDbBtn.className = "status-action-btn";
-    queryDbBtn.textContent = "Query DBs (Enter)";
-    queryDbBtn.title = "Run Col : Value query against enabled database connections";
-    queryDbBtn.addEventListener("click", () => {
-      triggerSearchImmediate();
-    });
-    statusBar.appendChild(queryDbBtn);
+  if (state.pendingDbQuery || state.fileOrder.length > 0) {
+    const actionsEl = el("div", "status-actions");
+
+    if (state.pendingDbQuery) {
+      const queryDbBtn = document.createElement("button");
+      queryDbBtn.type = "button";
+      queryDbBtn.className = "status-action-btn";
+      queryDbBtn.textContent = "Query DBs (Enter)";
+      queryDbBtn.title = "Run Col : Value query against enabled database connections";
+      queryDbBtn.addEventListener("click", () => {
+        triggerSearchImmediate();
+      });
+      actionsEl.appendChild(queryDbBtn);
+    }
+
+    if (state.fileOrder.length > 0) {
+      const foldGroups = collectFoldableGroups();
+      const caps = getTreeFoldCapabilities(foldGroups);
+
+      const collapseBtn = document.createElement("button");
+      collapseBtn.type = "button";
+      collapseBtn.className = "tree-fold-btn";
+      collapseBtn.textContent = "−";
+      collapseBtn.disabled = !caps.canCollapse;
+      collapseBtn.title =
+        caps.nextCollapseTarget === "tables"
+          ? "Collapse tables (one level)"
+          : "Collapse all sources";
+      collapseBtn.setAttribute("aria-label", collapseBtn.title);
+      collapseBtn.addEventListener("click", () => {
+        if (collapseOneLayer(collectFoldableGroups()) !== "none") {
+          renderAllFileGroups();
+        }
+      });
+
+      const expandBtn = document.createElement("button");
+      expandBtn.type = "button";
+      expandBtn.className = "tree-fold-btn";
+      expandBtn.textContent = "+";
+      expandBtn.disabled = !caps.canExpand;
+      expandBtn.title =
+        caps.nextExpandTarget === "sources"
+          ? "Expand all sources (one level)"
+          : "Expand all tables";
+      expandBtn.setAttribute("aria-label", expandBtn.title);
+      expandBtn.addEventListener("click", () => {
+        if (expandOneLayer(collectFoldableGroups()) !== "none") {
+          renderAllFileGroups();
+        }
+      });
+
+      actionsEl.append(collapseBtn, expandBtn);
+    }
+
+    statusBar.appendChild(actionsEl);
   }
   renderDbModeHint();
+}
+
+function collectFoldableGroups(): FoldableGroup[] {
+  const out: FoldableGroup[] = [];
+  for (const filePath of state.fileOrder) {
+    const group = state.files.get(filePath);
+    if (!group || group.matches.length === 0) continue;
+    const tableSet = new Set<string>();
+    for (const m of group.matches) {
+      if (m.table !== null && m.table !== "") {
+        tableSet.add(m.table);
+      }
+    }
+    out.push({
+      get collapsed() {
+        return group.collapsed;
+      },
+      set collapsed(v: boolean) {
+        group.collapsed = v;
+      },
+      collapsedTables: group.collapsedTables,
+      tableNames: [...tableSet],
+    });
+  }
+  return out;
+}
+
+function renderAllFileGroups(): void {
+  for (const filePath of state.fileOrder) {
+    renderOrUpdateFileGroup(filePath);
+  }
+  renderStatus();
 }
 
 function renderResultsEmptyHint(): void {
@@ -1498,6 +1584,7 @@ function renderOrUpdateFileGroup(filePath: string): void {
   header.addEventListener("click", () => {
     group.collapsed = !group.collapsed;
     renderOrUpdateFileGroup(filePath);
+    renderStatus();
   });
 
   let actions: HTMLElement;
@@ -1592,9 +1679,29 @@ function renderOrUpdateFileGroup(filePath: string): void {
 
   for (const [tableName, tableMatches] of byTable.entries()) {
     const tableGroup = el("div", "table-group");
+    const isTableCollapsed =
+      tableName !== "" && group.collapsedTables.has(tableName);
+
     if (tableName !== "") {
       const tableHeader = el("div", "table-header-row");
-      tableHeader.appendChild(el("span", "table-name", `table: ${tableName}`));
+      const tableBtn = document.createElement("button");
+      tableBtn.type = "button";
+      tableBtn.className = "table-header";
+      tableBtn.title = `Toggle table ${tableName}`;
+      tableBtn.append(
+        el("span", "chevron", isTableCollapsed ? "▸" : "▾"),
+        el("span", "table-name", `table: ${tableName}`)
+      );
+      tableBtn.addEventListener("click", () => {
+        if (group.collapsedTables.has(tableName)) {
+          group.collapsedTables.delete(tableName);
+        } else {
+          group.collapsedTables.add(tableName);
+        }
+        renderOrUpdateFileGroup(filePath);
+        renderStatus();
+      });
+      tableHeader.appendChild(tableBtn);
 
       const tableHasQueryable = tableMatches.some((m) => m.kind !== "metadata");
       const tableHasValues = tableMatches.some((m) => m.kind === "value");
@@ -1632,11 +1739,13 @@ function renderOrUpdateFileGroup(filePath: string): void {
       }
     }
 
-    const list = el("div", "match-list");
-    for (const match of tableMatches) {
-      list.appendChild(renderMatchRow(match, group.format));
+    if (!isTableCollapsed) {
+      const list = el("div", "match-list");
+      for (const match of tableMatches) {
+        list.appendChild(renderMatchRow(match, group.format));
+      }
+      tableGroup.appendChild(list);
     }
-    tableGroup.appendChild(list);
     container.appendChild(tableGroup);
   }
 }

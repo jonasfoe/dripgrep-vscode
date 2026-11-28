@@ -12,8 +12,11 @@ const testdataDir = path.resolve(vscodeDir, "..", "testdata");
 const require = createRequire(import.meta.url);
 const {
   buildArgs,
+  collapseOneLayer,
   computeFormatFilters,
   DEFAULT_FORMAT_SPECS,
+  expandOneLayer,
+  getTreeFoldCapabilities,
   querySupportedFormats,
   resolveBinary,
   SearchRunner,
@@ -527,4 +530,72 @@ test("SearchRunner streams dripgrep --json events and supports cancellation", as
       "Customer row 35 CustomerId=36 matched under --all-types"
     );
   }
+});
+
+test("collapseOneLayer and expandOneLayer step cleanly across File -> Table -> Matches", () => {
+  // Mixed multi-table + flat file groups (2 layers)
+  const mixed = [
+    {
+      collapsed: false,
+      collapsedTables: new Set(),
+      tableNames: ["Customer", "Invoice"],
+    },
+    {
+      collapsed: false,
+      collapsedTables: new Set(),
+      tableNames: [],
+    },
+  ];
+
+  assert.deepEqual(getTreeFoldCapabilities(mixed), {
+    canCollapse: true,
+    canExpand: false,
+    nextCollapseTarget: "tables",
+    nextExpandTarget: null,
+  });
+
+  // Step 1 collapse -> collapses tables first
+  assert.equal(collapseOneLayer(mixed), "tables");
+  assert.equal(mixed[0].collapsed, false);
+  assert.deepEqual([...mixed[0].collapsedTables].sort(), ["Customer", "Invoice"]);
+  assert.equal(mixed[1].collapsed, false);
+  assert.deepEqual(getTreeFoldCapabilities(mixed), {
+    canCollapse: true,
+    canExpand: true,
+    nextCollapseTarget: "sources",
+    nextExpandTarget: "tables",
+  });
+
+  // Step 2 collapse -> collapses sources
+  assert.equal(collapseOneLayer(mixed), "sources");
+  assert.equal(mixed[0].collapsed, true);
+  assert.equal(mixed[1].collapsed, true);
+  assert.deepEqual(getTreeFoldCapabilities(mixed), {
+    canCollapse: false,
+    canExpand: true,
+    nextCollapseTarget: null,
+    nextExpandTarget: "sources",
+  });
+  assert.equal(collapseOneLayer(mixed), "none");
+
+  // Step 1 expand -> expands sources first (tables stay collapsed for overview)
+  assert.equal(expandOneLayer(mixed), "sources");
+  assert.equal(mixed[0].collapsed, false);
+  assert.equal(mixed[1].collapsed, false);
+  assert.deepEqual([...mixed[0].collapsedTables].sort(), ["Customer", "Invoice"]);
+
+  // Step 2 expand -> expands tables
+  assert.equal(expandOneLayer(mixed), "tables");
+  assert.equal(mixed[0].collapsedTables.size, 0);
+  assert.equal(expandOneLayer(mixed), "none");
+
+  // Single-layer flat files only -> 1 collapse step & 1 expand step
+  const flatOnly = [
+    { collapsed: false, collapsedTables: new Set(), tableNames: [] },
+  ];
+  assert.equal(getTreeFoldCapabilities(flatOnly).nextCollapseTarget, "sources");
+  assert.equal(collapseOneLayer(flatOnly), "sources");
+  assert.equal(flatOnly[0].collapsed, true);
+  assert.equal(expandOneLayer(flatOnly), "sources");
+  assert.equal(flatOnly[0].collapsed, false);
 });
