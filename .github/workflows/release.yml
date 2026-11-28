@@ -1,0 +1,137 @@
+name: Release VSIX
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      bundle_binary:
+        description: "Bundle native dripgrep binary per OS (requires public jonasfoe/dripgrep or DRIPGREP_REPO_TOKEN secret)"
+        required: false
+        type: boolean
+        default: false
+      dripgrep_ref:
+        description: "Git ref of jonasfoe/dripgrep when bundle_binary is true"
+        required: false
+        type: string
+        default: "main"
+
+jobs:
+  package-universal:
+    if: inputs.bundle_binary != true && !startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - run: npx --yes @vscode/vsce package
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dripgrep-vscode-universal
+          path: "*.vsix"
+
+  package-bundled:
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.bundle_binary == true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            os: ubuntu-latest
+            bin_name: dripgrep
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+            bin_name: dripgrep
+          - target: darwin-arm64
+            os: macos-15
+            bin_name: dripgrep
+          - target: darwin-x64
+            os: macos-15-intel
+            bin_name: dripgrep
+          - target: win32-x64
+            os: windows-latest
+            bin_name: dripgrep.exe
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Checkout jonasfoe/dripgrep
+        id: checkout_dripgrep
+        continue-on-error: true
+        uses: actions/checkout@v6
+        with:
+          repository: jonasfoe/dripgrep
+          ref: ${{ inputs.dripgrep_ref || 'main' }}
+          path: _dripgrep
+          token: ${{ secrets.DRIPGREP_REPO_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Check dripgrep checkout
+        if: steps.checkout_dripgrep.outcome != 'success'
+        shell: bash
+        run: |
+          echo "ERROR: Could not check out jonasfoe/dripgrep."
+          echo "If jonasfoe/dripgrep is private, add a fine-grained PAT (Contents: Read) as secret DRIPGREP_REPO_TOKEN, or run with bundle_binary=false for a universal VSIX."
+          exit 1
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: _dripgrep -> target
+
+      - run: cargo build --manifest-path _dripgrep/Cargo.toml --release --bin dripgrep
+
+      - name: Stage binary into bin/
+        shell: bash
+        run: |
+          mkdir -p bin
+          cp "_dripgrep/target/release/${{ matrix.bin_name }}" "bin/${{ matrix.bin_name }}"
+          chmod +x "bin/${{ matrix.bin_name }}" || true
+          rm -rf _dripgrep
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - run: npx --yes @vscode/vsce package --target ${{ matrix.target }}
+
+      - name: Verify dripgrep binary in VSIX
+        shell: bash
+        run: |
+          vsix=$(ls -1 *.vsix | head -n 1)
+          echo "Checking $vsix for extension/bin/${{ matrix.bin_name }}"
+          python3 -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); hits = [n for n in z.namelist() if n == 'extension/bin/${{ matrix.bin_name }}']; print(hits); sys.exit(0 if hits else 1)" "$vsix"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dripgrep-${{ matrix.target }}
+          path: "*.vsix"
+
+      - name: Publish to VS Code Marketplace
+        if: startsWith(github.ref, 'refs/tags/v') && env.VSCE_PAT != ''
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: npx --yes @vscode/vsce publish --target ${{ matrix.target }} --packagePath *.vsix -p "$VSCE_PAT"
+
+      - name: Publish to Open VSX
+        if: startsWith(github.ref, 'refs/tags/v') && env.OVSX_PAT != ''
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: npx --yes ovsx publish *.vsix -p "$OVSX_PAT"

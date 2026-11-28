@@ -1,5 +1,7 @@
 .vscode/**
 .vscode-test/**
+.github/**
+_dripgrep/**
 src/**
 test/**
 node_modules/**

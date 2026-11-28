@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="images/icon.svg" alt="DripGrep logo" width="80" />
+  <img src="images/icon.png" alt="DripGrep logo" width="80" />
   <h1>DripGrep — Data Search (<code>dripgrep.dripgrep</code>)</h1>
   <p>
     <code>Ctrl+Shift+F</code> for your datasets, with a little extra drip — powered by the <a href="https://github.com/jonasfoe/dripgrep"><code>dripgrep</code></a> CLI (<code>dripgrep --json</code>).

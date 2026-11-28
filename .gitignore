@@ -1,4 +1,6 @@
 node_modules/
 dist/
+bin/
+_dripgrep/
 *.vsix
 .DS_Store
