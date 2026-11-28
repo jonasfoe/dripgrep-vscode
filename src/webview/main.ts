@@ -252,11 +252,12 @@ const bannerEl = el("div", "banner hidden");
 const statusBar = el("div", "status-bar");
 const statusText = el("span", "status-text");
 statusBar.appendChild(statusText);
+const dbModeHintEl = el("div", "db-mode-hint hidden");
 
 const warningsBox = el("div", "warnings-box hidden");
 const resultsEl = el("div", "results");
 
-app.append(controlsEl, bannerEl, statusBar, warningsBox, resultsEl);
+app.append(controlsEl, bannerEl, statusBar, dbModeHintEl, warningsBox, resultsEl);
 
 // --- Event Listeners ---
 
@@ -1010,6 +1011,15 @@ function renderFormatsPopout(): void {
         )
       );
     } else {
+      const dbModeBadgeText =
+        state.mode === "where"
+          ? "Col : Value"
+          : state.scope === "schema"
+          ? "schema"
+          : state.scope === "all"
+          ? "schema only"
+          : "skipped";
+
       const dbList = el("div", "formats-list");
       for (const conn of state.dbStatus.connections) {
         const rowWrap = el("div", "format-db-row");
@@ -1024,6 +1034,7 @@ function renderFormatsPopout(): void {
             state.excludedDbConnections.add(conn.id);
           }
           updateFormatsButton();
+          renderDbModeHint();
           triggerSearchImmediate();
         });
         row.append(
@@ -1031,6 +1042,8 @@ function renderFormatsPopout(): void {
           el("span", "format-opt-label", conn.name),
           el("span", "format-opt-exts", conn.detail)
         );
+
+        const modeBadge = el("span", "format-db-badge", dbModeBadgeText);
 
         const openBtn = document.createElement("button");
         openBtn.type = "button";
@@ -1046,7 +1059,7 @@ function renderFormatsPopout(): void {
           });
         });
 
-        rowWrap.append(row, openBtn);
+        rowWrap.append(row, modeBadge, openBtn);
         dbList.appendChild(rowWrap);
       }
       dbSection.appendChild(dbList);
@@ -1092,6 +1105,36 @@ function renderBanner(): void {
   bannerEl.className = "banner hidden";
 }
 
+function renderDbModeHint(): void {
+  const showHint =
+    getEnabledDbConnections().length > 0 &&
+    state.mode === "pattern" &&
+    state.scope !== "schema" &&
+    hasActiveQuery();
+
+  if (!showHint) {
+    dbModeHintEl.classList.add("hidden");
+    dbModeHintEl.replaceChildren();
+    return;
+  }
+
+  const msg =
+    state.scope === "all"
+      ? "Live DBs search schema only in Text mode · "
+      : "Live DBs skipped in Values/Meta mode · ";
+
+  const switchBtn = document.createElement("button");
+  switchBtn.type = "button";
+  switchBtn.className = "formats-link-btn";
+  switchBtn.textContent = "Use Col : Value for rows";
+  switchBtn.addEventListener("click", () => {
+    setSearchMode("where");
+  });
+
+  dbModeHintEl.replaceChildren(document.createTextNode(msg), switchBtn);
+  dbModeHintEl.classList.remove("hidden");
+}
+
 function renderStatus(): void {
   cancelBtn.classList.toggle("hidden", !state.searching);
   statusBar.replaceChildren(statusText);
@@ -1101,6 +1144,7 @@ function renderStatus(): void {
       state.mode === "where"
         ? "Enter a column glob and typed value (e.g. user_id* : 1000)."
         : "Type a regex or text pattern to search data files.";
+    renderDbModeHint();
     return;
   }
 
@@ -1127,6 +1171,7 @@ function renderStatus(): void {
     });
     statusBar.appendChild(queryDbBtn);
   }
+  renderDbModeHint();
 }
 
 function renderResultsEmptyHint(): void {

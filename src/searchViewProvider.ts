@@ -603,7 +603,9 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
     const shouldRunLocal = !request.skipLocalFiles;
     const shouldRunDb =
       enabledDbIds.length > 0 &&
-      (request.mode !== "where" || request.trigger === "immediate");
+      (request.mode === "where"
+        ? request.trigger === "immediate"
+        : request.scope === "all" || request.scope === "schema");
 
     const binResult = shouldRunLocal
       ? resolveBinary({
