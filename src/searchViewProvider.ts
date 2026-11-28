@@ -2,13 +2,16 @@ import * as crypto from "crypto";
 import * as path from "path";
 import * as vscode from "vscode";
 import { resolveBinary } from "./binaryResolver";
-import { openSearchMatch } from "./openResult";
+import { openDataTarget } from "./openResult";
 import { buildArgs, SearchRunner } from "./searchRunner";
+import { generateFileSql, generateMatchSql } from "./sqlGenerator";
 import type {
   HostToWebviewMessage,
+  MatchEvent,
   SearchRequest,
   WebviewToHostMessage,
 } from "./shared/types";
+import type { DataTargetV1, ViewerPreferences } from "./viewerProtocol";
 
 export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = "dripgrep.searchView";
@@ -87,6 +90,16 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       maxMatchesPerFile: cfg.get<number>("maxMatchesPerFile", 200),
       respectGitignore: cfg.get<boolean>("respectGitignore", false),
       threads: cfg.get<number>("threads", 0),
+      viewer: cfg.get<string>("viewer", "auto"),
+      viewerByFormat: cfg.get<Record<string, string>>("viewerByFormat", {}),
+    };
+  }
+
+  private getViewerPreferences(): ViewerPreferences {
+    const cfg = this.getConfig();
+    return {
+      viewer: cfg.viewer,
+      viewerByFormat: cfg.viewerByFormat,
     };
   }
 
@@ -160,7 +173,168 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       }
 
       case "openResult": {
-        await openSearchMatch(msg.target);
+        const t = msg.target;
+        let sql: string | undefined;
+        if (t.kind === "value" && t.row !== undefined && t.column) {
+          const match: MatchEvent = {
+            type: "match",
+            path: t.path,
+            table: t.table ?? null,
+            kind: "value",
+            row: t.row,
+            column: t.column,
+            field_path: t.fieldPath,
+            value: "",
+            spans: [],
+          };
+          sql = generateMatchSql({
+            path: t.path,
+            format: t.format,
+            table: t.table,
+            match,
+          })?.sql;
+        } else if (t.kind === "schema" && t.column) {
+          const match: MatchEvent = {
+            type: "match",
+            path: t.path,
+            table: t.table ?? null,
+            kind: "schema",
+            column: t.column,
+            field_path: t.fieldPath,
+            data_type: "",
+            spans: [],
+          };
+          sql = generateMatchSql({
+            path: t.path,
+            format: t.format,
+            table: t.table,
+            match,
+          })?.sql;
+        }
+
+        const dataTarget: DataTargetV1 = {
+          version: 1,
+          kind: t.kind,
+          table: t.table ?? undefined,
+          row: t.row,
+          column: t.column,
+          fieldPath: t.fieldPath,
+          query: t.pattern
+            ? {
+                pattern: t.pattern,
+                isRegex: t.useRegex,
+                caseSensitive: t.matchCase,
+              }
+            : undefined,
+          sql,
+        };
+        await openDataTarget(
+          t.path,
+          t.format,
+          dataTarget,
+          this.getViewerPreferences()
+        );
+        break;
+      }
+
+      case "openFileMatches": {
+        const valueMatches = msg.matches.filter(
+          (m): m is Extract<MatchEvent, { kind: "value" }> => m.kind === "value"
+        );
+        const schemaMatches = msg.matches.filter(
+          (m): m is Extract<MatchEvent, { kind: "schema" }> => m.kind === "schema"
+        );
+        const rows = Array.from(
+          new Set(valueMatches.map((m) => m.row))
+        ).sort((a, b) => a - b);
+        const firstCol =
+          valueMatches[0]?.column ?? schemaMatches[0]?.column ?? undefined;
+        const effectiveTable =
+          valueMatches[0]?.table ?? schemaMatches[0]?.table ?? msg.table ?? undefined;
+
+        const sqlRes = generateFileSql({
+          path: msg.path,
+          format: msg.format,
+          table: effectiveTable,
+          matches: msg.matches,
+          truncated: msg.truncated,
+          pattern: msg.pattern,
+          useRegex: msg.useRegex,
+          matchCase: msg.matchCase,
+          mode: "exact",
+        });
+
+        const dataTarget: DataTargetV1 = {
+          version: 1,
+          kind: rows.length > 0 ? "value" : "schema",
+          table: effectiveTable,
+          rows: rows.length > 0 ? rows : undefined,
+          column: firstCol,
+          query: msg.pattern
+            ? {
+                pattern: msg.pattern,
+                isRegex: msg.useRegex,
+                caseSensitive: msg.matchCase,
+              }
+            : undefined,
+          sql: sqlRes?.sql,
+        };
+        await openDataTarget(
+          msg.path,
+          msg.format,
+          dataTarget,
+          this.getViewerPreferences()
+        );
+        break;
+      }
+
+      case "copySql": {
+        const sqlRes =
+          msg.scope === "match" && msg.matches.length === 1
+            ? generateMatchSql({
+                path: msg.path,
+                format: msg.format,
+                table: msg.table,
+                match: msg.matches[0],
+              })
+            : generateFileSql({
+                path: msg.path,
+                format: msg.format,
+                table: msg.table,
+                matches: msg.matches,
+                truncated: msg.truncated,
+                pattern: msg.pattern,
+                useRegex: msg.useRegex,
+                matchCase: msg.matchCase,
+                mode: msg.mode,
+              });
+
+        if (!sqlRes) {
+          void vscode.window.showInformationMessage(
+            `DuckDB SQL is not available for ${msg.format} matches.`
+          );
+          break;
+        }
+
+        await vscode.env.clipboard.writeText(sqlRes.sql);
+        if (sqlRes.approximate) {
+          void vscode.window.showWarningMessage(
+            sqlRes.warning ??
+              "Copied approximate DuckDB query (DuckDB RE2 regex may differ slightly from dripgrep)."
+          );
+        } else {
+          void vscode.window.showInformationMessage(
+            sqlRes.warning ?? "Copied DuckDB SQL query to clipboard."
+          );
+        }
+        break;
+      }
+
+      case "copyText": {
+        await vscode.env.clipboard.writeText(msg.text);
+        void vscode.window.showInformationMessage(
+          `Copied ${msg.label} to clipboard.`
+        );
         break;
       }
 

@@ -1,0 +1,133 @@
+export const DATA_VIEWER_PROTOCOL_VERSION = 1 as const;
+
+export interface DataTargetV1 {
+  version: 1;
+  kind?: "schema" | "value" | "metadata";
+  table?: string;
+  row?: number;
+  rows?: number[];
+  column?: string;
+  fieldPath?: string;
+  query?: {
+    pattern?: string;
+    isRegex?: boolean;
+    caseSensitive?: boolean;
+  };
+  sql?: string;
+}
+
+export interface ViewerRegistration {
+  extensionId: string;
+  command: string;
+  formats: string[];
+}
+
+export interface ViewerPreferences {
+  viewer: string;
+  viewerByFormat: Record<string, string>;
+}
+
+export type ResolvedViewerAction =
+  | { kind: "deepLink"; command: string; extensionId?: string }
+  | { kind: "openWith"; viewType: string }
+  | { kind: "fallback" };
+
+const PREFERRED_DEFAULT_VIEWER_ID = "dripgrep.dripview";
+
+/**
+ * Inspect installed extensions' `package.json` manifests (without activating them)
+ * for the vendor-neutral `dataViewerDeepLink` v1 declaration.
+ */
+export function discoverViewers(
+  extensions: ReadonlyArray<{ id: string; packageJSON?: unknown }>
+): ViewerRegistration[] {
+  const viewers: ViewerRegistration[] = [];
+
+  for (const ext of extensions) {
+    const pkg = ext.packageJSON;
+    if (!pkg || typeof pkg !== "object") continue;
+
+    const raw = (pkg as Record<string, unknown>).dataViewerDeepLink;
+    if (!raw || typeof raw !== "object") continue;
+
+    const decl = raw as Record<string, unknown>;
+    if (decl.version !== DATA_VIEWER_PROTOCOL_VERSION) continue;
+    if (typeof decl.command !== "string" || !decl.command.trim()) continue;
+    if (!Array.isArray(decl.formats)) continue;
+
+    const formats = decl.formats.filter(
+      (f): f is string => typeof f === "string" && f.trim().length > 0
+    );
+    if (formats.length === 0) continue;
+
+    viewers.push({
+      extensionId: ext.id,
+      command: decl.command.trim(),
+      formats,
+    });
+  }
+
+  return viewers;
+}
+
+function supportsFormat(viewer: ViewerRegistration, format: string): boolean {
+  return viewer.formats.includes("*") || viewer.formats.includes(format);
+}
+
+/**
+ * Resolve which viewer action should open a file of `format` given discovered
+ * `dataViewerDeepLink` providers and user preferences.
+ */
+export function resolveViewer(
+  format: string,
+  viewers: readonly ViewerRegistration[],
+  prefs: ViewerPreferences
+): ResolvedViewerAction {
+  const override = prefs.viewerByFormat[format]?.trim();
+  const choice = override || prefs.viewer.trim() || "auto";
+
+  if (choice.startsWith("command:")) {
+    const command = choice.slice("command:".length).trim();
+    if (command) {
+      return { kind: "deepLink", command };
+    }
+  }
+
+  if (choice.startsWith("viewType:")) {
+    const viewType = choice.slice("viewType:".length).trim();
+    if (viewType) {
+      return { kind: "openWith", viewType };
+    }
+  }
+
+  if (choice !== "auto") {
+    const lowerChoice = choice.toLowerCase();
+    const matched = viewers.find(
+      (v) => v.extensionId.toLowerCase() === lowerChoice
+    );
+    if (matched) {
+      return {
+        kind: "deepLink",
+        command: matched.command,
+        extensionId: matched.extensionId,
+      };
+    }
+    return { kind: "fallback" };
+  }
+
+  const compatible = viewers.filter((v) => supportsFormat(v, format));
+  if (compatible.length === 0) {
+    return { kind: "fallback" };
+  }
+
+  const preferred =
+    compatible.find(
+      (v) => v.extensionId.toLowerCase() === PREFERRED_DEFAULT_VIEWER_ID
+    ) ?? compatible[0];
+
+  return {
+    kind: "deepLink",
+    command: preferred.command,
+    extensionId: preferred.extensionId,
+  };
+}

@@ -1,0 +1,285 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const vscodeDir = path.resolve(__dirname, "..");
+
+const require = createRequire(import.meta.url);
+const {
+  DATA_VIEWER_PROTOCOL_VERSION,
+  discoverViewers,
+  generateFileSql,
+  generateMatchSql,
+  getFormatCapabilities,
+  resolveViewer,
+} = require(path.join(vscodeDir, "dist", "core.cjs"));
+
+test("getFormatCapabilities separates DuckDB-queryable and search-only formats", () => {
+  assert.equal(getFormatCapabilities("parquet").duckdbQueryable, true);
+  assert.equal(getFormatCapabilities("duckdb").duckdbQueryable, true);
+  assert.equal(getFormatCapabilities("arrow_ipc").label, "arrow");
+  assert.equal(getFormatCapabilities("h5ad").duckdbQueryable, false);
+  assert.equal(getFormatCapabilities("bam").duckdbQueryable, false);
+  assert.equal(getFormatCapabilities("custom_bio").duckdbQueryable, false);
+});
+
+test("generateMatchSql uses file_row_number + EXCLUDE for Parquet and QUALIFY for other formats", () => {
+  const pq = generateMatchSql({
+    path: "/tmp/O'Brien/users.parquet",
+    format: "parquet",
+    match: {
+      type: "match",
+      path: "/tmp/O'Brien/users.parquet",
+      table: null,
+      kind: "value",
+      row: 42,
+      column: 'weird"col',
+      value: "alice",
+      spans: [{ start: 0, end: 5 }],
+    },
+  });
+  assert.ok(pq);
+  assert.equal(pq.approximate, false);
+  assert.equal(
+    pq.sql,
+    `SELECT file_row_number AS _row, "weird""col", * EXCLUDE ("weird""col", file_row_number)\n` +
+      `FROM read_parquet('/tmp/O''Brien/users.parquet', file_row_number = true)\n` +
+      `WHERE file_row_number = 42;`
+  );
+
+  const csv = generateMatchSql({
+    path: "/tmp/penguins.csv",
+    format: "csv",
+    match: {
+      type: "match",
+      path: "/tmp/penguins.csv",
+      table: null,
+      kind: "value",
+      row: 7,
+      column: "species",
+      value: "Adelie",
+      spans: [{ start: 0, end: 6 }],
+    },
+  });
+  assert.ok(csv);
+  assert.equal(
+    csv.sql,
+    `SELECT row_number() OVER () - 1 AS _row, "species", * EXCLUDE ("species")\n` +
+      `FROM read_csv_auto('/tmp/penguins.csv')\n` +
+      `QUALIFY _row = 7;`
+  );
+
+  const schemaMatch = generateMatchSql({
+    path: "/tmp/sample.duckdb",
+    format: "duckdb",
+    table: "users",
+    match: {
+      type: "match",
+      path: "/tmp/sample.duckdb",
+      table: "users",
+      kind: "schema",
+      column: "email",
+      data_type: "VARCHAR",
+      spans: [{ start: 0, end: 5 }],
+    },
+  });
+  assert.ok(schemaMatch);
+  assert.match(schemaMatch.sql, /^-- Database: \/tmp\/sample\.duckdb\nSELECT "email", \* EXCLUDE \("email"\)\nFROM "users"\nLIMIT 100;$/);
+
+  const meta = generateMatchSql({
+    path: "/tmp/users.parquet",
+    format: "parquet",
+    match: {
+      type: "match",
+      path: "/tmp/users.parquet",
+      table: null,
+      kind: "metadata",
+      key: "author",
+      value: "alice",
+      spans: [{ start: 0, end: 5 }],
+    },
+  });
+  assert.equal(meta, null);
+
+  const bio = generateMatchSql({
+    path: "/tmp/pbmc.h5ad",
+    format: "h5ad",
+    match: {
+      type: "match",
+      path: "/tmp/pbmc.h5ad",
+      table: "obs",
+      kind: "value",
+      row: 1,
+      column: "cell_type",
+      value: "T-cell",
+      spans: [{ start: 0, end: 6 }],
+    },
+  });
+  assert.equal(bio, null);
+});
+
+test("generateFileSql handles exact row IDs, truncation notes, and RE2 regex caveat", () => {
+  const matches = [
+    {
+      type: "match",
+      path: "/tmp/users.parquet",
+      table: null,
+      kind: "value",
+      row: 41,
+      column: "notes",
+      value: "Contact via email",
+      spans: [{ start: 12, end: 17 }],
+    },
+    {
+      type: "match",
+      path: "/tmp/users.parquet",
+      table: null,
+      kind: "value",
+      row: 2,
+      column: "email",
+      value: "bob@berlin.de",
+      spans: [{ start: 4, end: 10 }],
+    },
+    {
+      type: "match",
+      path: "/tmp/users.parquet",
+      table: null,
+      kind: "value",
+      row: 41,
+      column: "email",
+      value: "email@berlin.de",
+      spans: [{ start: 0, end: 5 }],
+    },
+  ];
+
+  const exact = generateFileSql({
+    path: "/tmp/users.parquet",
+    format: "parquet",
+    matches,
+    truncated: true,
+    pattern: "email|berlin",
+    useRegex: true,
+    matchCase: false,
+    mode: "exact",
+  });
+  assert.ok(exact);
+  assert.equal(exact.approximate, false);
+  assert.equal(exact.truncated, true);
+  assert.ok(exact.warning?.includes("first 2 matched rows"));
+  assert.ok(exact.sql.startsWith("-- Note: capped at first 2 matched rows"));
+  assert.ok(
+    exact.sql.includes(
+      'SELECT file_row_number AS _row, "notes", "email", * EXCLUDE ("notes", "email", file_row_number)'
+    )
+  );
+  assert.ok(exact.sql.includes("WHERE file_row_number IN (2, 41);"));
+
+  const regexFull = generateFileSql({
+    path: "/tmp/users.parquet",
+    format: "parquet",
+    matches,
+    truncated: true,
+    pattern: "\\w+@berlin\\.de",
+    useRegex: true,
+    matchCase: false,
+    mode: "full_filter",
+  });
+  assert.ok(regexFull);
+  assert.equal(regexFull.approximate, true);
+  assert.ok(regexFull.warning?.includes("RE2"));
+  assert.ok(regexFull.sql.includes("Approximate full-file filter"));
+  assert.ok(
+    regexFull.sql.includes("regexp_matches(CAST(\"notes\" AS VARCHAR), '\\w+@berlin\\.de', 'i')")
+  );
+
+  const literalFull = generateFileSql({
+    path: "/tmp/users.parquet",
+    format: "parquet",
+    matches,
+    truncated: true,
+    pattern: "berlin",
+    useRegex: false,
+    matchCase: true,
+    mode: "full_filter",
+  });
+  assert.ok(literalFull);
+  assert.equal(literalFull.approximate, false);
+  assert.ok(literalFull.sql.includes("contains(CAST(\"email\" AS VARCHAR), 'berlin')"));
+});
+
+test("discoverViewers and resolveViewer implement dataViewerDeepLink v1 priority and overrides", () => {
+  const viewers = discoverViewers([
+    {
+      id: "acme.parquet-viewer",
+      packageJSON: {
+        dataViewerDeepLink: {
+          version: DATA_VIEWER_PROTOCOL_VERSION,
+          command: "acme.openParquet",
+          formats: ["parquet"],
+        },
+      },
+    },
+    {
+      id: "dripgrep.dripview",
+      packageJSON: {
+        dataViewerDeepLink: {
+          version: 1,
+          command: "dripview.openAt",
+          formats: ["duckdb", "parquet", "csv"],
+        },
+      },
+    },
+    {
+      id: "ignored.v2",
+      packageJSON: {
+        dataViewerDeepLink: {
+          version: 2,
+          command: "future.open",
+          formats: ["*"],
+        },
+      },
+    },
+  ]);
+
+  assert.equal(viewers.length, 2);
+
+  // Auto prefers dripgrep.dripview when multiple compatible viewers exist
+  assert.deepEqual(
+    resolveViewer("parquet", viewers, { viewer: "auto", viewerByFormat: {} }),
+    { kind: "deepLink", command: "dripview.openAt", extensionId: "dripgrep.dripview" }
+  );
+
+  // Per-format override selects another compatible extension
+  assert.deepEqual(
+    resolveViewer("parquet", viewers, {
+      viewer: "auto",
+      viewerByFormat: { parquet: "acme.parquet-viewer" },
+    }),
+    { kind: "deepLink", command: "acme.openParquet", extensionId: "acme.parquet-viewer" }
+  );
+
+  // Explicit command: and viewType: overrides
+  assert.deepEqual(
+    resolveViewer("h5ad", viewers, {
+      viewer: "auto",
+      viewerByFormat: { h5ad: "viewType:h5web.viewer" },
+    }),
+    { kind: "openWith", viewType: "h5web.viewer" }
+  );
+  assert.deepEqual(
+    resolveViewer("bam", viewers, {
+      viewer: "command:igv.openFile",
+      viewerByFormat: {},
+    }),
+    { kind: "deepLink", command: "igv.openFile" }
+  );
+
+  // Unsupported format falls back cleanly
+  assert.deepEqual(
+    resolveViewer("h5ad", viewers, { viewer: "auto", viewerByFormat: {} }),
+    { kind: "fallback" }
+  );
+});

@@ -1,3 +1,4 @@
+import { getFormatCapabilities } from "../capabilities";
 import type {
   DataFormat,
   HostToWebviewMessage,
@@ -409,7 +410,9 @@ function applyEvents(events: SearchEvent[]): void {
         if (group) {
           group.done = true;
           const totalInFile =
-            event.stats.schema_matches + event.stats.value_matches;
+            event.stats.schema_matches +
+            event.stats.value_matches +
+            (event.stats.metadata_matches ?? 0);
           if (totalInFile >= state.maxMatchesPerFile) {
             group.truncated = true;
             dirtyFiles.add(event.path);
@@ -484,7 +487,7 @@ function renderResultsEmptyHint(): void {
     el(
       "div",
       "empty-hint",
-      "Searches Parquet & Arrow IPC schemas and text columns simultaneously. Supports full regex."
+      "Searches structured data schemas, metadata, and text columns simultaneously. Supports full regex."
     )
   );
 }
@@ -523,6 +526,13 @@ function renderWarnings(): void {
   }
 }
 
+function formatColumnLabel(column: string, fieldPath?: string): string {
+  if (!fieldPath) return column;
+  return fieldPath.startsWith("[")
+    ? `${column}${fieldPath}`
+    : `${column}.${fieldPath}`;
+}
+
 function renderOrUpdateFileGroup(filePath: string): void {
   const group = state.files.get(filePath);
   if (!group || group.matches.length === 0) return;
@@ -543,6 +553,12 @@ function renderOrUpdateFileGroup(filePath: string): void {
 
   container.replaceChildren();
 
+  const caps = getFormatCapabilities(group.format);
+  const hasQueryableMatches = group.matches.some((m) => m.kind !== "metadata");
+  const hasValueMatches = group.matches.some((m) => m.kind === "value");
+
+  const headerRow = el("div", "file-header-row");
+
   const header = document.createElement("button");
   header.type = "button";
   header.className = "file-header";
@@ -551,79 +567,232 @@ function renderOrUpdateFileGroup(filePath: string): void {
   const chevron = el("span", "chevron", group.collapsed ? "▸" : "▾");
   const nameEl = el("span", "file-name", basename(filePath));
   const dirEl = el("span", "file-dir", dirnameLabel(filePath));
-  const formatBadge = el(
-    "span",
-    "format-badge",
-    group.format === "parquet" ? "parquet" : "arrow"
-  );
+  header.append(chevron, nameEl, dirEl);
+  header.addEventListener("click", () => {
+    group.collapsed = !group.collapsed;
+    renderOrUpdateFileGroup(filePath);
+  });
+
+  const actions = el("div", "file-actions");
+  if (caps.duckdbQueryable && hasQueryableMatches) {
+    const sqlBtn = document.createElement("button");
+    sqlBtn.type = "button";
+    sqlBtn.className = "action-pill";
+    sqlBtn.textContent = "SQL";
+    sqlBtn.title = group.truncated
+      ? "Copy DuckDB SQL for matched rows (capped)"
+      : "Copy DuckDB SQL for matched rows";
+    sqlBtn.addEventListener("click", () => {
+      vscode.postMessage({
+        type: "copySql",
+        scope: "file",
+        path: group.path,
+        format: group.format,
+        matches: group.matches,
+        truncated: group.truncated,
+        mode: "exact",
+        pattern: state.pattern,
+        useRegex: state.useRegex,
+        matchCase: state.matchCase,
+      });
+    });
+    actions.appendChild(sqlBtn);
+
+    if (group.truncated && hasValueMatches) {
+      const fullSqlBtn = document.createElement("button");
+      fullSqlBtn.type = "button";
+      fullSqlBtn.className = "action-pill";
+      fullSqlBtn.textContent = "SQL*";
+      fullSqlBtn.title =
+        "Copy uncapped full-file DuckDB SQL filter (approximate for regex)";
+      fullSqlBtn.addEventListener("click", () => {
+        vscode.postMessage({
+          type: "copySql",
+          scope: "file",
+          path: group.path,
+          format: group.format,
+          matches: group.matches,
+          truncated: group.truncated,
+          mode: "full_filter",
+          pattern: state.pattern,
+          useRegex: state.useRegex,
+          matchCase: state.matchCase,
+        });
+      });
+      actions.appendChild(fullSqlBtn);
+    }
+
+    const openAllBtn = document.createElement("button");
+    openAllBtn.type = "button";
+    openAllBtn.className = "action-pill";
+    openAllBtn.textContent = "↗";
+    openAllBtn.title = "Open matched rows in data viewer";
+    openAllBtn.addEventListener("click", () => {
+      vscode.postMessage({
+        type: "openFileMatches",
+        path: group.path,
+        format: group.format,
+        matches: group.matches,
+        truncated: group.truncated,
+        pattern: state.pattern,
+        useRegex: state.useRegex,
+        matchCase: state.matchCase,
+      });
+    });
+    actions.appendChild(openAllBtn);
+  }
+
+  const formatBadge = el("span", "format-badge", caps.label);
   const countBadge = el(
     "span",
     "count-badge",
     group.truncated ? `${group.matches.length}+` : String(group.matches.length)
   );
 
-  header.append(chevron, nameEl, dirEl, formatBadge, countBadge);
-  header.addEventListener("click", () => {
-    group.collapsed = !group.collapsed;
-    renderOrUpdateFileGroup(filePath);
-  });
-
-  container.appendChild(header);
+  headerRow.append(header, actions, formatBadge, countBadge);
+  container.appendChild(headerRow);
 
   if (group.collapsed) return;
 
   const list = el("div", "match-list");
   for (const match of group.matches) {
-    list.appendChild(renderMatchRow(match));
+    list.appendChild(renderMatchRow(match, group.format));
   }
   container.appendChild(list);
 }
 
-function renderMatchRow(match: MatchEvent): HTMLButtonElement {
+function renderMatchRow(match: MatchEvent, groupFormat: DataFormat): HTMLElement {
+  const item = el("div", "match-item");
   const rowBtn = document.createElement("button");
   rowBtn.type = "button";
   rowBtn.className = "match-row";
 
+  const caps = getFormatCapabilities(groupFormat);
+
   if (match.kind === "schema") {
+    const colLabel = formatColumnLabel(match.column, match.field_path);
     const badge = el("span", "kind-badge schema", "schema");
     const colEl = el("span", "col-name");
-    appendHighlightedText(colEl, match.column, match.spans, false);
+    appendHighlightedText(colEl, colLabel, match.spans, false);
     const typeEl = el("span", "col-type", `(${match.data_type})`);
     rowBtn.append(badge, colEl, typeEl);
-    rowBtn.title = `Open schema column ${match.column}`;
+    rowBtn.title = `Open schema column ${colLabel}`;
     rowBtn.addEventListener("click", () => {
       vscode.postMessage({
         type: "openResult",
         target: {
           path: match.path,
+          format: groupFormat,
+          kind: "schema",
           table: match.table,
           column: match.column,
+          fieldPath: match.field_path,
           pattern: state.pattern,
+          useRegex: state.useRegex,
+          matchCase: state.matchCase,
+        },
+      });
+    });
+  } else if (match.kind === "metadata") {
+    const badge = el("span", "kind-badge meta", "meta");
+    const keyEl = el("span", "col-name");
+    appendHighlightedText(keyEl, match.key, match.key_spans ?? [], false);
+    const sepEl = el("span", "row-loc", ":");
+    const valEl = el("span", "val-snippet");
+    appendHighlightedText(valEl, match.value, match.spans, true);
+    rowBtn.append(badge, keyEl, sepEl, valEl);
+    rowBtn.title = `Metadata ${match.key}: ${match.value}`;
+    rowBtn.addEventListener("click", () => {
+      vscode.postMessage({
+        type: "openResult",
+        target: {
+          path: match.path,
+          format: groupFormat,
+          kind: "metadata",
+          table: match.table,
+          pattern: state.pattern,
+          useRegex: state.useRegex,
+          matchCase: state.matchCase,
         },
       });
     });
   } else {
+    const colLabel = formatColumnLabel(match.column, match.field_path);
     const locEl = el("span", "row-loc", `${match.row}:`);
-    const colBadge = el("span", "col-badge", match.column);
+    const colBadge = el("span", "col-badge", colLabel);
     const valEl = el("span", "val-snippet");
     appendHighlightedText(valEl, match.value, match.spans, true);
     rowBtn.append(locEl, colBadge, valEl);
-    rowBtn.title = `Row ${match.row}, Column ${match.column}: ${match.value}`;
+    rowBtn.title = `Row ${match.row}, Column ${colLabel}: ${match.value}`;
     rowBtn.addEventListener("click", () => {
       vscode.postMessage({
         type: "openResult",
         target: {
           path: match.path,
+          format: groupFormat,
+          kind: "value",
           table: match.table,
           row: match.row,
           column: match.column,
+          fieldPath: match.field_path,
           pattern: state.pattern,
+          useRegex: state.useRegex,
+          matchCase: state.matchCase,
         },
       });
     });
   }
 
-  return rowBtn;
+  item.appendChild(rowBtn);
+
+  if (caps.duckdbQueryable && match.kind !== "metadata") {
+    const sqlBtn = document.createElement("button");
+    sqlBtn.type = "button";
+    sqlBtn.className = "row-action-btn";
+    sqlBtn.textContent = "SQL";
+    sqlBtn.title = "Copy DuckDB SQL query for this match";
+    sqlBtn.addEventListener("click", () => {
+      vscode.postMessage({
+        type: "copySql",
+        scope: "match",
+        path: match.path,
+        format: groupFormat,
+        table: match.table,
+        matches: [match],
+        truncated: false,
+        mode: "exact",
+        pattern: state.pattern,
+        useRegex: state.useRegex,
+        matchCase: state.matchCase,
+      });
+    });
+    item.appendChild(sqlBtn);
+  } else {
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "row-action-btn";
+    copyBtn.textContent = "Copy";
+    copyBtn.title =
+      match.kind === "metadata"
+        ? "Copy metadata entry"
+        : "Copy matched value";
+    copyBtn.addEventListener("click", () => {
+      const text =
+        match.kind === "metadata"
+          ? `${match.key}: ${match.value}`
+          : match.kind === "schema"
+          ? formatColumnLabel(match.column, match.field_path)
+          : match.value;
+      vscode.postMessage({
+        type: "copyText",
+        text,
+        label: match.kind === "metadata" ? "metadata" : "value",
+      });
+    });
+    item.appendChild(copyBtn);
+  }
+
+  return item;
 }
 
 // --- Helpers ---

@@ -1,4 +1,21 @@
-export type DataFormat = "parquet" | "arrow_ipc";
+export type DataFormat =
+  | "parquet"
+  | "arrow_ipc"
+  | "duckdb"
+  | "csv"
+  | "tsv"
+  | "jsonl"
+  | "json"
+  | "sqlite"
+  | "h5ad"
+  | "zarr"
+  | "vcf"
+  | "bcf"
+  | "bam"
+  | "cram"
+  | "gtf"
+  | "bed"
+  | (string & {});
 
 export type SearchScope = "all" | "schema" | "values";
 
@@ -10,6 +27,7 @@ export interface MatchSpan {
 export interface FileStats {
   schema_matches: number;
   value_matches: number;
+  metadata_matches?: number;
   rows_scanned: number;
   columns_scanned: number;
 }
@@ -26,6 +44,7 @@ export interface SchemaMatchEvent {
   table: string | null;
   kind: "schema";
   column: string;
+  field_path?: string;
   data_type: string;
   spans: MatchSpan[];
 }
@@ -37,11 +56,23 @@ export interface ValueMatchEvent {
   kind: "value";
   row: number;
   column: string;
+  field_path?: string;
   value: string;
   spans: MatchSpan[];
 }
 
-export type MatchEvent = SchemaMatchEvent | ValueMatchEvent;
+export interface MetadataMatchEvent {
+  type: "match";
+  path: string;
+  table: string | null;
+  kind: "metadata";
+  key: string;
+  value: string;
+  key_spans?: MatchSpan[];
+  spans: MatchSpan[];
+}
+
+export type MatchEvent = SchemaMatchEvent | ValueMatchEvent | MetadataMatchEvent;
 
 export interface WarningEvent {
   type: "warning";
@@ -70,10 +101,15 @@ export interface SearchRequest {
 
 export interface OpenResultPayload {
   path: string;
+  format: DataFormat;
+  kind: "schema" | "value" | "metadata";
   table?: string | null;
   row?: number;
   column?: string;
+  fieldPath?: string;
   pattern?: string;
+  useRegex?: boolean;
+  matchCase?: boolean;
 }
 
 export type WebviewToHostMessage =
@@ -81,6 +117,31 @@ export type WebviewToHostMessage =
   | { type: "search"; request: SearchRequest }
   | { type: "cancel"; searchId: number }
   | { type: "openResult"; target: OpenResultPayload }
+  | {
+      type: "openFileMatches";
+      path: string;
+      format: DataFormat;
+      table?: string | null;
+      matches: MatchEvent[];
+      truncated: boolean;
+      pattern: string;
+      useRegex: boolean;
+      matchCase: boolean;
+    }
+  | {
+      type: "copySql";
+      scope: "match" | "file";
+      path: string;
+      format: DataFormat;
+      table?: string | null;
+      matches: MatchEvent[];
+      truncated: boolean;
+      mode: "exact" | "full_filter";
+      pattern: string;
+      useRegex: boolean;
+      matchCase: boolean;
+    }
+  | { type: "copyText"; text: string; label: string }
   | { type: "openFile"; path: string };
 
 export interface InitDefaults {

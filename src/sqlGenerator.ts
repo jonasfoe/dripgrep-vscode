@@ -1,0 +1,294 @@
+import { getFormatCapabilities } from "./capabilities";
+import type { DataFormat, MatchEvent } from "./shared/types";
+
+export interface SqlQueryResult {
+  sql: string;
+  approximate: boolean;
+  truncated: boolean;
+  warning?: string;
+}
+
+export function quoteIdent(name: string): string {
+  return `"${name.replace(/"/g, '""')}"`;
+}
+
+export function escapeSqlString(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+function buildSourceClause(
+  path: string,
+  format: DataFormat,
+  table: string | null | undefined,
+  includeParquetRowNumber: boolean
+): { header: string; from: string } {
+  const escaped = escapeSqlString(path);
+  switch (format) {
+    case "parquet":
+      return {
+        header: "",
+        from: includeParquetRowNumber
+          ? `read_parquet(${escaped}, file_row_number = true)`
+          : `read_parquet(${escaped})`,
+      };
+    case "arrow_ipc":
+      return { header: "", from: `read_arrow(${escaped})` };
+    case "csv":
+      return { header: "", from: `read_csv_auto(${escaped})` };
+    case "tsv":
+      return { header: "", from: `read_csv_auto(${escaped}, delim = '\\t')` };
+    case "jsonl":
+    case "json":
+      return { header: "", from: `read_json_auto(${escaped})` };
+    case "duckdb":
+      return {
+        header: `-- Database: ${path}\n`,
+        from: quoteIdent(table ?? "data"),
+      };
+    case "sqlite":
+      return {
+        header: `-- SQLite database: ${path} (ATTACH ${escaped} AS db (TYPE sqlite);)\n`,
+        from: quoteIdent(table ?? "data"),
+      };
+    default:
+      return { header: "", from: `read_csv_auto(${escaped})` };
+  }
+}
+
+function buildPinnedSelect(
+  columns: readonly string[],
+  excludeExtras: readonly string[] = []
+): string {
+  const uniqueCols: string[] = [];
+  const seen = new Set<string>();
+  for (const col of columns) {
+    if (!seen.has(col)) {
+      seen.add(col);
+      uniqueCols.push(col);
+    }
+  }
+
+  if (uniqueCols.length === 0) {
+    return excludeExtras.length > 0
+      ? `* EXCLUDE (${excludeExtras.join(", ")})`
+      : "*";
+  }
+
+  const pinned = uniqueCols.map(quoteIdent).join(", ");
+  const excluded = [...uniqueCols.map(quoteIdent), ...excludeExtras].join(", ");
+  return `${pinned}, * EXCLUDE (${excluded})`;
+}
+
+/**
+ * Generate a DuckDB SQL query for an individual DripGrep match.
+ * Returns `null` for search-only formats or metadata matches.
+ */
+export function generateMatchSql(opts: {
+  path: string;
+  format: DataFormat;
+  table?: string | null;
+  match: MatchEvent;
+}): SqlQueryResult | null {
+  if (!getFormatCapabilities(opts.format).duckdbQueryable) {
+    return null;
+  }
+  const { match } = opts;
+  if (match.kind === "metadata") {
+    return null;
+  }
+
+  const effectiveTable = match.table ?? opts.table;
+
+  if (match.kind === "schema") {
+    const { header, from } = buildSourceClause(
+      opts.path,
+      opts.format,
+      effectiveTable,
+      false
+    );
+    const selectList = buildPinnedSelect([match.column]);
+    return {
+      sql: `${header}SELECT ${selectList}\nFROM ${from}\nLIMIT 100;`,
+      approximate: false,
+      truncated: false,
+    };
+  }
+
+  const { header, from } = buildSourceClause(
+    opts.path,
+    opts.format,
+    effectiveTable,
+    opts.format === "parquet"
+  );
+
+  if (opts.format === "parquet") {
+    const selectList = buildPinnedSelect([match.column], ["file_row_number"]);
+    return {
+      sql: `${header}SELECT file_row_number AS _row, ${selectList}\nFROM ${from}\nWHERE file_row_number = ${match.row};`,
+      approximate: false,
+      truncated: false,
+    };
+  }
+
+  const selectList = buildPinnedSelect([match.column]);
+  return {
+    sql: `${header}SELECT row_number() OVER () - 1 AS _row, ${selectList}\nFROM ${from}\nQUALIFY _row = ${match.row};`,
+    approximate: false,
+    truncated: false,
+  };
+}
+
+/**
+ * Generate a DuckDB SQL query covering a file's matched rows (exact row-ID filter)
+ * or an uncapped pattern filter across hit columns (`mode: "full_filter"`).
+ */
+export function generateFileSql(opts: {
+  path: string;
+  format: DataFormat;
+  table?: string | null;
+  matches: readonly MatchEvent[];
+  truncated: boolean;
+  pattern: string;
+  useRegex: boolean;
+  matchCase: boolean;
+  mode?: "exact" | "full_filter";
+}): SqlQueryResult | null {
+  if (!getFormatCapabilities(opts.format).duckdbQueryable) {
+    return null;
+  }
+
+  const valueMatches = opts.matches.filter(
+    (m): m is Extract<MatchEvent, { kind: "value" }> => m.kind === "value"
+  );
+  const schemaMatches = opts.matches.filter(
+    (m): m is Extract<MatchEvent, { kind: "schema" }> => m.kind === "schema"
+  );
+
+  const hitColumns: string[] = [];
+  const seenCols = new Set<string>();
+  for (const m of valueMatches) {
+    if (!seenCols.has(m.column)) {
+      seenCols.add(m.column);
+      hitColumns.push(m.column);
+    }
+  }
+  for (const m of schemaMatches) {
+    if (!seenCols.has(m.column)) {
+      seenCols.add(m.column);
+      hitColumns.push(m.column);
+    }
+  }
+
+  const effectiveTable =
+    valueMatches[0]?.table ?? schemaMatches[0]?.table ?? opts.table;
+
+  const uniqueRows = Array.from(new Set(valueMatches.map((m) => m.row))).sort(
+    (a, b) => a - b
+  );
+
+  // Schema-only file hit: preview with matched columns pinned first.
+  if (uniqueRows.length === 0) {
+    if (hitColumns.length === 0) {
+      return null;
+    }
+    const { header, from } = buildSourceClause(
+      opts.path,
+      opts.format,
+      effectiveTable,
+      false
+    );
+    const selectList = buildPinnedSelect(hitColumns);
+    return {
+      sql: `${header}SELECT ${selectList}\nFROM ${from}\nLIMIT 100;`,
+      approximate: false,
+      truncated: false,
+    };
+  }
+
+  const mode = opts.mode ?? "exact";
+
+  if (mode === "exact") {
+    const rowList = uniqueRows.join(", ");
+    const truncComment = opts.truncated
+      ? `-- Note: capped at first ${uniqueRows.length} matched row${uniqueRows.length === 1 ? "" : "s"} from DripGrep.\n`
+      : "";
+    const warning = opts.truncated
+      ? `Copied SQL for the first ${uniqueRows.length} matched rows (file results were capped by maxMatchesPerFile).`
+      : undefined;
+
+    const { header, from } = buildSourceClause(
+      opts.path,
+      opts.format,
+      effectiveTable,
+      opts.format === "parquet"
+    );
+
+    if (opts.format === "parquet") {
+      const selectList = buildPinnedSelect(hitColumns, ["file_row_number"]);
+      return {
+        sql: `${header}${truncComment}SELECT file_row_number AS _row, ${selectList}\nFROM ${from}\nWHERE file_row_number IN (${rowList});`,
+        approximate: false,
+        truncated: opts.truncated,
+        warning,
+      };
+    }
+
+    const selectList = buildPinnedSelect(hitColumns);
+    return {
+      sql: `${header}${truncComment}SELECT row_number() OVER () - 1 AS _row, ${selectList}\nFROM ${from}\nQUALIFY _row IN (${rowList});`,
+      approximate: false,
+      truncated: opts.truncated,
+      warning,
+    };
+  }
+
+  // mode === "full_filter"
+  const { header, from } = buildSourceClause(
+    opts.path,
+    opts.format,
+    effectiveTable,
+    false
+  );
+  const selectList = buildPinnedSelect(hitColumns);
+  const hasNested = valueMatches.some((m) => Boolean(m.field_path));
+  const escapedPattern = escapeSqlString(opts.pattern);
+
+  const predicates = hitColumns.map((col) => {
+    const expr = `CAST(${quoteIdent(col)} AS VARCHAR)`;
+    if (opts.useRegex) {
+      return opts.matchCase
+        ? `regexp_matches(${expr}, ${escapedPattern})`
+        : `regexp_matches(${expr}, ${escapedPattern}, 'i')`;
+    }
+    return opts.matchCase
+      ? `contains(${expr}, ${escapedPattern})`
+      : `contains(lower(${expr}), lower(${escapedPattern}))`;
+  });
+
+  const whereClause = predicates.join("\n   OR ");
+
+  if (opts.useRegex) {
+    const comment =
+      "-- Approximate full-file filter: DuckDB uses RE2 regexp_matches(),\n" +
+      "-- which may differ from dripgrep (Rust regex) on Unicode classes (\\w, \\b) or nested types.\n";
+    return {
+      sql: `${header}${comment}SELECT ${selectList}\nFROM ${from}\nWHERE ${whereClause};`,
+      approximate: true,
+      truncated: false,
+      warning:
+        "Copied approximate DuckDB regex query (DuckDB RE2 may differ slightly from dripgrep's Rust regex).",
+    };
+  }
+
+  const nestedComment = hasNested
+    ? "-- Note: nested column values are matched via CAST(... AS VARCHAR).\n"
+    : "";
+  return {
+    sql: `${header}${nestedComment}SELECT ${selectList}\nFROM ${from}\nWHERE ${whereClause};`,
+    approximate: hasNested,
+    truncated: false,
+    warning: hasNested
+      ? "Copied full-file literal filter (nested columns are cast to VARCHAR)."
+      : undefined,
+  };
+}

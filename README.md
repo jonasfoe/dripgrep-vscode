@@ -15,8 +15,9 @@
 
 - Dedicated **Data Search** Activity Bar view (`Ctrl+Shift+Alt+F` / `Cmd+Shift+Alt+F`)
 - Streams `dripgrep --json` NDJSON results live with automatic cancellation on new input
-- Searches schema (column names/types) and UTF-8 text cell values simultaneously, with `All` / `Schema` / `Values` scope pills, regex (`.*`), case-sensitivity (`Aa`), column filters (`-c`), folder filters, and `.gitignore` opt-in
-- Deep-links clicked matches directly to **DripView** (`dripview.openAt(...)`) when installed, falling back to `vscode.open` otherwise
+- Searches schema (column & nested `field_path` names), file metadata (`[meta]`), and UTF-8 text cell values (flat and nested `Struct`/`List`/`Map`) simultaneously, with `All` / `Schema` / `Values` scope pills, regex (`.*`), case-sensitivity (`Aa`), column filters (`-c`), folder filters, and `.gitignore` opt-in
+- **DuckDB SQL copy actions** (`SQL` per match or per file, plus `SQL*` uncapped filter when truncated) that pin matched columns via `* EXCLUDE (...)` and filter by exact row indices (`file_row_number` / `QUALIFY`) — and explicitly warn when a full-file RE2 `regexp_matches()` fallback is approximate compared to `dripgrep`'s Rust `regex`
+- Open **`dataViewerDeepLink` v1** viewer handover ([docs/DATA_VIEWER_PROTOCOL.md](docs/DATA_VIEWER_PROTOCOL.md)): automatically discovers compatible viewers (preferring **DripView** by default, configurable via `dripgrep.viewer` and `dripgrep.viewerByFormat`), with `vscode.open` fallback for search-only formats
 
 ## Binary Discovery
 

@@ -147,6 +147,37 @@ test("SearchRunner streams dripgrep --json events and supports cancellation", as
   assert.ok(matches.some((m) => m.kind === "schema" && m.column === "email"));
   assert.ok(matches.some((m) => m.kind === "value" && m.value === "Frances"));
 
+  // Nested Parquet streaming check (nested_structs.rust.parquet -> field_path: "variance")
+  const nestedEvents = [];
+  const nestedDone = await new Promise((resolve, reject) => {
+    const args = buildArgs(
+      {
+        searchId: 12,
+        pattern: "^variance$",
+        matchCase: true,
+        useRegex: true,
+        scope: "schema",
+        columns: "",
+        folderFilter: "",
+        respectGitignore: false,
+      },
+      [path.join(testdataDir, "nested_structs.rust.parquet")],
+      { maxMatchesPerFile: 5, threads: 1 }
+    );
+    runner.start(resolved.command, args, 12, {
+      onEvents: (_id, batch) => nestedEvents.push(...batch),
+      onDone: resolve,
+      onError: (_id, msg) => reject(new Error(msg)),
+    });
+  });
+  assert.equal(nestedDone.exitCode, 0);
+  const nestedMatches = nestedEvents.filter((e) => e.type === "match");
+  assert.ok(
+    nestedMatches.some(
+      (m) => m.kind === "schema" && m.column === "roll_num" && m.field_path === "variance"
+    )
+  );
+
   // Cancellation test: start a search and cancel immediately
   const cancelResult = await new Promise((resolve, reject) => {
     const args = buildArgs(

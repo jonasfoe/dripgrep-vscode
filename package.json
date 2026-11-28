@@ -110,6 +110,17 @@
           "default": 0,
           "minimum": 0,
           "description": "Number of worker threads passed to dripgrep (-j). 0 means automatic."
+        },
+        "dripgrep.viewer": {
+          "type": "string",
+          "default": "auto",
+          "description": "Data viewer used when opening results: 'auto' (prefers DripView or any dataViewerDeepLink v1 viewer), an extension ID, 'command:<id>', or 'viewType:<id>'."
+        },
+        "dripgrep.viewerByFormat": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": { "type": "string" },
+          "description": "Optional per-format data viewer overrides (e.g. {\"parquet\": \"dripgrep.dripview\", \"h5ad\": \"viewType:h5web.viewer\"})."
         }
       }
     }
