@@ -1,0 +1,32 @@
+# Contributing to DripGrep — Data Search
+
+Thanks for your interest in contributing to **DripGrep — Data Search** (`dripgrep.dripgrep`).
+
+## AI-Assisted Contributions
+
+This extension is built using an **AI-native workflow**. AI-assisted pull requests and issues are explicitly welcome.
+
+The engineering bar is the same regardless of how a change was authored:
+
+- **Keep changes focused:** One logical improvement or fix per PR.
+- **Verify locally:** Run the typecheck, build, and test suite before opening a PR.
+- **Own what you submit:** Be ready to explain what changed, why it works, and what was tested — drive-by unreviewed slop will be closed.
+
+If you prefer software developed strictly without AI assistance, this probably isn't the project for you — no hard feelings.
+
+## Local Development
+
+**Prerequisites:** Node.js 20+ (tested on Node 22 LTS), npm, and a local `dripgrep` (`dg`) binary
+
+```bash
+npm install
+npm run typecheck
+npm run build
+npm test
+```
+
+## Pull Request Checklist
+
+1. Ensure `npm run typecheck`, `npm run build`, and `npm test` all pass.
+2. Keep integration with `dripview.openAt(...)` optional and resilient (with `vscode.open` fallback).
+3. Respect VS Code theme tokens in webview styles and monochrome Activity Bar SVGs.

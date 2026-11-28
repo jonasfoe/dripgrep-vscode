@@ -1,6 +1,15 @@
-# DripGrep — Data Search (`dripgrep.dripgrep`)
-
-VS Code sidebar Data Search extension powered by the [`dripgrep`](https://github.com/jonasfoe/dripgrep) CLI (`dripgrep --json`).
+<div align="center">
+  <img src="images/icon.svg" alt="DripGrep logo" width="80" />
+  <h1>DripGrep — Data Search (<code>dripgrep.dripgrep</code>)</h1>
+  <p>
+    <code>Ctrl+Shift+F</code> for your datasets, with a little extra drip — powered by the <a href="https://github.com/jonasfoe/dripgrep"><code>dripgrep</code></a> CLI (<code>dripgrep --json</code>).
+  </p>
+  <p>
+    <a href="#ai-native-development">
+      <img src="https://img.shields.io/badge/development-AI--native-06B6D4?style=flat-square" alt="AI-Native Development" />
+    </a>
+  </p>
+</div>
 
 ## Features
 
@@ -25,3 +34,11 @@ npm run typecheck
 npm run build
 npm test
 ```
+
+## AI-Native Development
+
+This project is built using an **AI-native workflow**: AI coding agents write a large share of the implementation, while architecture, design decisions, review, and automated verification are human-directed. Every change is still expected to meet normal engineering standards — clean architecture, strict typing, tests, and real verification against actual data files.
+
+**Contributions:** AI-assisted PRs and issues are explicitly welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)). The bar is the same regardless of how the code was written: keep changes focused, make sure tests and checks pass, and be able to explain and stand behind what you submit.
+
+If you prefer software developed strictly without AI assistance, this probably isn't the project for you — no hard feelings.
