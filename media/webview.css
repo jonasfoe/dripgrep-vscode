@@ -319,6 +319,51 @@ body {
   border-top: 1px solid var(--vscode-sideBarSectionHeader-border, rgba(128, 128, 128, 0.2));
 }
 
+.formats-popout-section {
+  padding-top: 6px;
+  border-top: 1px solid var(--vscode-sideBarSectionHeader-border, rgba(128, 128, 128, 0.2));
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.format-db-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.format-db-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.formats-db-note {
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+  line-height: 1.3;
+}
+
+.formats-install-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 3px;
+  border: 1px dashed var(--vscode-input-border, rgba(128, 128, 128, 0.45));
+  background: transparent;
+  color: var(--vscode-textLink-foreground, var(--vscode-foreground));
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.formats-install-btn:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
 .cancel-btn {
   border: none;
   border-radius: 2px;
@@ -395,9 +440,29 @@ body {
 }
 
 .status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   padding: 6px 10px 4px;
   font-size: 11px;
   color: var(--vscode-descriptionForeground);
+}
+
+.status-action-btn {
+  border: 1px solid var(--vscode-button-background);
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 14px;
+  padding: 1px 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.status-action-btn:hover {
+  background: var(--vscode-button-hoverBackground);
 }
 
 .warnings-box {

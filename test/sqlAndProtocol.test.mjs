@@ -9,17 +9,23 @@ const vscodeDir = path.resolve(__dirname, "..");
 
 const require = createRequire(import.meta.url);
 const {
+  DATA_SEARCH_SOURCE_PROTOCOL_VERSION,
   DATA_VIEWER_PROTOCOL_VERSION,
+  discoverSearchSources,
   discoverViewers,
   generateFileSql,
   generateMatchSql,
   getFormatCapabilities,
+  isRemoteDbFormat,
   resolveViewer,
 } = require(path.join(vscodeDir, "dist", "core.cjs"));
 
 test("getFormatCapabilities separates DuckDB-queryable and search-only formats", () => {
   assert.equal(getFormatCapabilities("parquet").duckdbQueryable, true);
   assert.equal(getFormatCapabilities("duckdb").duckdbQueryable, true);
+  assert.equal(getFormatCapabilities("mysql").duckdbQueryable, true);
+  assert.equal(isRemoteDbFormat("mysql"), true);
+  assert.equal(isRemoteDbFormat("sqlite"), false);
   assert.equal(getFormatCapabilities("arrow_ipc").label, "arrow");
   assert.equal(getFormatCapabilities("h5ad").duckdbQueryable, false);
   assert.equal(getFormatCapabilities("bam").duckdbQueryable, false);
@@ -448,4 +454,89 @@ test("discoverViewers and resolveViewer implement dataViewerDeepLink v1 priority
     resolveViewer("h5ad", viewers, { viewer: "auto", viewerByFormat: {} }),
     { kind: "fallback" }
   );
+});
+
+test("discoverSearchSources discovers dataSearchSource v1 providers and generates MySQL WHERE SQL", () => {
+  const sources = discoverSearchSources([
+    {
+      id: "dripgrep.dripdb",
+      packageJSON: {
+        dataSearchSource: {
+          version: DATA_SEARCH_SOURCE_PROTOCOL_VERSION,
+          label: "Databases (MySQL)",
+          addCommand: "dripgrepDb.addConnection",
+          manageCommand: "dripgrepDb.manageConnections",
+        },
+      },
+    },
+    {
+      id: "ignored.v2",
+      packageJSON: {
+        dataSearchSource: {
+          version: 2,
+          label: "Future",
+        },
+      },
+    },
+  ]);
+
+  assert.equal(sources.length, 1);
+  assert.deepEqual(sources[0], {
+    extensionId: "dripgrep.dripdb",
+    label: "Databases (MySQL)",
+    addCommand: "dripgrepDb.addConnection",
+    manageCommand: "dripgrepDb.manageConnections",
+  });
+
+  const mysqlMatchSql = generateMatchSql({
+    path: "dripdb://mysql/chinook-1",
+    format: "mysql",
+    table: "Customer",
+    match: {
+      type: "match",
+      path: "dripdb://mysql/chinook-1",
+      table: "Customer",
+      kind: "value",
+      row: 0,
+      column: "CustomerId",
+      value: "36",
+      spans: [{ start: 0, end: 2 }],
+    },
+  });
+  assert.ok(mysqlMatchSql);
+  assert.equal(
+    mysqlMatchSql.sql,
+    `-- MySQL connection: dripdb://mysql/chinook-1\n` +
+      `SELECT "CustomerId", * EXCLUDE ("CustomerId")\n` +
+      `FROM "Customer"\n` +
+      `WHERE "CustomerId" = 36\n` +
+      `LIMIT 200;`
+  );
+
+  const mysqlFileSql = generateFileSql({
+    path: "dripdb://mysql/chinook-1",
+    format: "mysql",
+    table: "Customer",
+    matches: [
+      {
+        type: "match",
+        path: "dripdb://mysql/chinook-1",
+        table: "Customer",
+        kind: "value",
+        row: 0,
+        column: "Country",
+        value: "Germany",
+        spans: [{ start: 0, end: 7 }],
+      },
+    ],
+    truncated: false,
+    mode: "full_filter",
+    searchMode: "where",
+    pattern: "",
+    whereValue: "Ger*",
+    useRegex: false,
+    matchCase: false,
+  });
+  assert.ok(mysqlFileSql);
+  assert.match(mysqlFileSql.sql, /WHERE CAST\("Country" AS VARCHAR\) ILIKE 'Ger%' ESCAPE '\\'/);
 });

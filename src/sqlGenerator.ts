@@ -16,6 +16,41 @@ export function escapeSqlString(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
+export function isRemoteDbFormat(format: DataFormat): boolean {
+  return format === "mysql" || format === "postgres";
+}
+
+function buildTypedEqPredicate(
+  col: string,
+  rawVal: string,
+  matchCase: boolean
+): string {
+  const qCol = quoteIdent(col);
+  const trimmed = rawVal.trim();
+  const hasGlob = rawVal.includes("*") || rawVal.includes("?");
+
+  if (!hasGlob && /^-?\d+(?:\.\d+)?$/.test(trimmed)) {
+    return `${qCol} = ${trimmed}`;
+  }
+
+  const expr = `CAST(${qCol} AS VARCHAR)`;
+  if (hasGlob) {
+    const likePat = rawVal
+      .replace(/\\/g, "\\\\")
+      .replace(/%/g, "\\%")
+      .replace(/_/g, "\\_")
+      .replace(/\*/g, "%")
+      .replace(/\?/g, "_");
+    return matchCase
+      ? `${expr} LIKE ${escapeSqlString(likePat)} ESCAPE '\\'`
+      : `${expr} ILIKE ${escapeSqlString(likePat)} ESCAPE '\\'`;
+  }
+
+  return matchCase
+    ? `${qCol} = ${escapeSqlString(rawVal)}`
+    : `lower(${expr}) = lower(${escapeSqlString(rawVal)})`;
+}
+
 function buildSourceClause(
   path: string,
   format: DataFormat,
@@ -48,6 +83,16 @@ function buildSourceClause(
     case "sqlite":
       return {
         header: `-- SQLite database: ${path} (ATTACH ${escaped} AS db (TYPE sqlite, READ_ONLY); USE db;)\n`,
+        from: quoteIdent(table ?? "data"),
+      };
+    case "mysql":
+      return {
+        header: `-- MySQL connection: ${path}\n`,
+        from: quoteIdent(table ?? "data"),
+      };
+    case "postgres":
+      return {
+        header: `-- Postgres connection: ${path}\n`,
         from: quoteIdent(table ?? "data"),
       };
     case "xlsx":
@@ -116,6 +161,22 @@ export function generateMatchSql(opts: {
     const selectList = buildPinnedSelect([match.column]);
     return {
       sql: `${header}SELECT ${selectList}\nFROM ${from}\nLIMIT 100;`,
+      approximate: false,
+      truncated: false,
+    };
+  }
+
+  if (isRemoteDbFormat(opts.format)) {
+    const { header, from } = buildSourceClause(
+      opts.path,
+      opts.format,
+      effectiveTable,
+      false
+    );
+    const selectList = buildPinnedSelect([match.column]);
+    const predicate = buildTypedEqPredicate(match.column, match.value, true);
+    return {
+      sql: `${header}SELECT ${selectList}\nFROM ${from}\nWHERE ${predicate}\nLIMIT 200;`,
       approximate: false,
       truncated: false,
     };
@@ -211,6 +272,57 @@ export function generateFileSql(opts: {
       sql: `${header}SELECT ${selectList}\nFROM ${from}\nLIMIT 100;`,
       approximate: false,
       truncated: false,
+    };
+  }
+
+  if (isRemoteDbFormat(opts.format)) {
+    const { header, from } = buildSourceClause(
+      opts.path,
+      opts.format,
+      effectiveTable,
+      false
+    );
+    const selectList = buildPinnedSelect(hitColumns);
+    if (opts.searchMode === "where") {
+      const rawVal = opts.whereValue ?? valueMatches[0]?.value ?? "";
+      const predicates = hitColumns.map((col) =>
+        buildTypedEqPredicate(col, rawVal, opts.matchCase)
+      );
+      return {
+        sql: `${header}SELECT ${selectList}\nFROM ${from}\nWHERE ${predicates.join("\n   OR ")}\nLIMIT 200;`,
+        approximate: false,
+        truncated: false,
+      };
+    }
+
+    const byCol = new Map<string, string[]>();
+    for (const m of valueMatches) {
+      let vals = byCol.get(m.column);
+      if (!vals) {
+        vals = [];
+        byCol.set(m.column, vals);
+      }
+      if (!vals.includes(m.value)) {
+        vals.push(m.value);
+      }
+    }
+    const predicates: string[] = [];
+    for (const [col, vals] of byCol.entries()) {
+      const qCol = quoteIdent(col);
+      if (vals.length === 1) {
+        predicates.push(buildTypedEqPredicate(col, vals[0], true));
+      } else {
+        const list = vals
+          .slice(0, 50)
+          .map((v) => (/^-?\d+(?:\.\d+)?$/.test(v) ? v : escapeSqlString(v)))
+          .join(", ");
+        predicates.push(`${qCol} IN (${list})`);
+      }
+    }
+    return {
+      sql: `${header}SELECT ${selectList}\nFROM ${from}\nWHERE ${predicates.join("\n   OR ")}\nLIMIT 200;`,
+      approximate: false,
+      truncated: opts.truncated,
     };
   }
 

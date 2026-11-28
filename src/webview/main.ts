@@ -2,6 +2,8 @@ import { getFormatCapabilities } from "../capabilities";
 import { computeFormatFilters, DEFAULT_FORMAT_SPECS } from "../shared/formats";
 import type {
   DataFormat,
+  DbProviderStatus,
+  DbSourceConnectionInfo,
   FormatSpec,
   HostToWebviewMessage,
   MatchEvent,
@@ -22,6 +24,8 @@ declare function acquireVsCodeApi(): {
 interface FileResultGroup {
   path: string;
   format: DataFormat;
+  displayName?: string;
+  displayDetail?: string;
   matches: MatchEvent[];
   collapsed: boolean;
   done: boolean;
@@ -51,6 +55,9 @@ const state = {
   defaultAllTypes: false,
   formats: [...DEFAULT_FORMAT_SPECS] as FormatSpec[],
   excludedFormats: new Set<string>(["json"]),
+  dbStatus: { installed: false, connections: [] } as DbProviderStatus,
+  excludedDbConnections: new Set<string>(),
+  pendingDbQuery: false,
   formatsPopoutOpen: false,
   filtersExpanded: false,
   warningsExpanded: false,
@@ -437,13 +444,19 @@ renderResultsEmptyHint();
 
 // --- Search Control ---
 
+function getEnabledDbConnections(): DbSourceConnectionInfo[] {
+  return state.dbStatus.connections.filter(
+    (c) => !state.excludedDbConnections.has(c.id)
+  );
+}
+
 function scheduleSearch(): void {
   if (debounceTimer !== null) {
     window.clearTimeout(debounceTimer);
   }
   debounceTimer = window.setTimeout(() => {
     debounceTimer = null;
-    runSearch();
+    runSearch("debounce");
   }, 250);
 }
 
@@ -452,19 +465,21 @@ function triggerSearchImmediate(): void {
     window.clearTimeout(debounceTimer);
     debounceTimer = null;
   }
-  runSearch();
+  runSearch("immediate");
 }
 
 function hasActiveQuery(): boolean {
-  return state.mode === "where"
-    ? Boolean(state.whereColumn.trim()) && state.whereValue !== ""
-    : Boolean(state.pattern);
+  if (state.mode === "where") {
+    return Boolean(state.whereColumn.trim()) && state.whereValue !== "";
+  }
+  return state.scope === "schema" || Boolean(state.pattern);
 }
 
-function runSearch(): void {
+function runSearch(trigger: "debounce" | "immediate" = "immediate"): void {
   const searchId = state.nextSearchId++;
   state.activeSearchId = searchId;
   state.errorMessage = "";
+  state.pendingDbQuery = false;
   resetResults();
 
   if (!hasActiveQuery()) {
@@ -478,7 +493,10 @@ function runSearch(): void {
   const fmtFilters = computeFormatFilters(state.formats, [
     ...state.excludedFormats,
   ]);
-  if (fmtFilters.noneSelected) {
+  const enabledDb = getEnabledDbConnections();
+  const enabledDbIds = enabledDb.map((c) => c.id);
+
+  if (fmtFilters.noneSelected && enabledDbIds.length === 0) {
     state.searching = false;
     vscode.postMessage({ type: "cancel", searchId });
     renderStatus();
@@ -486,7 +504,29 @@ function runSearch(): void {
       el(
         "div",
         "empty-hint",
-        "No formats selected — enable at least one format in Formats ▾."
+        "No formats or databases selected — enable at least one source in Formats ▾."
+      )
+    );
+    return;
+  }
+
+  const willQueryDb =
+    enabledDbIds.length > 0 &&
+    (state.mode !== "where" || trigger === "immediate");
+  state.pendingDbQuery =
+    state.mode === "where" &&
+    enabledDbIds.length > 0 &&
+    trigger === "debounce";
+
+  if (fmtFilters.noneSelected && !willQueryDb) {
+    state.searching = false;
+    vscode.postMessage({ type: "cancel", searchId });
+    renderStatus();
+    resultsEl.replaceChildren(
+      el(
+        "div",
+        "empty-hint",
+        "Press Enter or click Query DBs to search enabled database connections."
       )
     );
     return;
@@ -514,6 +554,9 @@ function runSearch(): void {
       maxMatchesPerFile: state.maxMatchesPerFile,
       includeTypes: fmtFilters.includeTypes,
       excludeTypes: fmtFilters.excludeTypes,
+      enabledDbConnections: enabledDbIds,
+      skipLocalFiles: fmtFilters.noneSelected,
+      trigger,
     },
   });
 }
@@ -521,6 +564,7 @@ function runSearch(): void {
 function cancelSearch(): void {
   if (!state.searching) return;
   state.searching = false;
+  state.pendingDbQuery = false;
   vscode.postMessage({ type: "cancel", searchId: state.activeSearchId });
   renderStatus();
 }
@@ -540,6 +584,32 @@ function resetResults(): void {
 }
 
 // --- Host Messages ---
+
+function applyDbStatus(dbStatus: DbProviderStatus, resetExcluded: boolean): void {
+  const prevKnown = new Set(state.dbStatus.connections.map((c) => c.id));
+  state.dbStatus = dbStatus;
+  if (resetExcluded) {
+    state.excludedDbConnections = new Set(
+      dbStatus.connections.filter((c) => !c.defaultEnabled).map((c) => c.id)
+    );
+  } else {
+    const validIds = new Set(dbStatus.connections.map((c) => c.id));
+    for (const id of [...state.excludedDbConnections]) {
+      if (!validIds.has(id)) {
+        state.excludedDbConnections.delete(id);
+      }
+    }
+    for (const conn of dbStatus.connections) {
+      if (!prevKnown.has(conn.id) && !conn.defaultEnabled) {
+        state.excludedDbConnections.add(conn.id);
+      }
+    }
+  }
+  updateFormatsButton();
+  if (state.formatsPopoutOpen) {
+    renderFormatsPopout();
+  }
+}
 
 function handleHostMessage(msg: HostToWebviewMessage): void {
   switch (msg.type) {
@@ -561,12 +631,15 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
       allTypesCheckbox.checked = msg.defaults.allTypes;
       state.binaryAvailable = msg.binaryAvailable;
       state.binaryInfo = msg.binaryInfo;
+      applyDbStatus(msg.dbStatus, true);
       updateFilterToggleIndicator();
-      updateFormatsButton();
-      if (state.formatsPopoutOpen) {
-        renderFormatsPopout();
-      }
+      updateScopeButtons();
       renderBanner();
+      break;
+    }
+
+    case "dbSourcesUpdated": {
+      applyDbStatus(msg.dbStatus, false);
       break;
     }
 
@@ -662,15 +735,22 @@ function applyEvents(events: SearchEvent[]): void {
     switch (event.type) {
       case "begin": {
         state.filesSearched += 1;
-        if (!state.files.has(event.path)) {
+        const existing = state.files.get(event.path);
+        if (!existing) {
           state.files.set(event.path, {
             path: event.path,
             format: event.format,
+            displayName: event.displayName,
+            displayDetail: event.displayDetail,
             matches: [],
             collapsed: false,
             done: false,
             truncated: false,
           });
+        } else {
+          existing.format = event.format;
+          if (event.displayName) existing.displayName = event.displayName;
+          if (event.displayDetail) existing.displayDetail = event.displayDetail;
         }
         break;
       }
@@ -746,6 +826,20 @@ function updateScopeButtons(): void {
   for (const [scope, btn] of scopeButtons.entries()) {
     btn.classList.toggle("active", scope === state.scope);
   }
+  switch (state.scope) {
+    case "schema":
+      searchInput.placeholder = "Filter schema columns (leave empty to list all)";
+      break;
+    case "values":
+      searchInput.placeholder = "Search cell values (regex or text)";
+      break;
+    case "metadata":
+      searchInput.placeholder = "Search file & container metadata";
+      break;
+    default:
+      searchInput.placeholder = "Search data (schema & text values)";
+      break;
+  }
 }
 
 function isUsingDefaultFormats(): boolean {
@@ -761,11 +855,17 @@ function updateFormatsButton(): void {
   const enabledCount = state.formats.filter(
     (f) => !state.excludedFormats.has(f.id)
   ).length;
+  const enabledDbCount = getEnabledDbConnections().length;
   const isDefault = isUsingDefaultFormats();
+  const dbSuffix = enabledDbCount > 0 ? ` + ${enabledDbCount} DB` : "";
+
   formatsBtn.textContent = isDefault
-    ? "Formats ▾"
-    : `Formats: ${enabledCount}/${state.formats.length}${state.noText ? " · gz/bin" : ""} ▾`;
-  formatsBtn.classList.toggle("active", !isDefault || state.formatsPopoutOpen);
+    ? `Formats${dbSuffix} ▾`
+    : `Formats: ${enabledCount}/${state.formats.length}${state.noText ? " · gz/bin" : ""}${dbSuffix} ▾`;
+  formatsBtn.classList.toggle(
+    "active",
+    !isDefault || enabledDbCount > 0 || state.formatsPopoutOpen
+  );
   formatsBtn.setAttribute("aria-expanded", String(state.formatsPopoutOpen));
 }
 
@@ -869,6 +969,112 @@ function renderFormatsPopout(): void {
   );
   footer.appendChild(noTextLabel);
   formatsPopout.appendChild(footer);
+
+  // Databases section (discovered via dataSearchSource v1)
+  const dbSection = el("div", "formats-popout-section");
+  const dbHeader = el("div", "formats-popout-header");
+  dbHeader.appendChild(
+    el("span", "formats-popout-title", state.dbStatus.label ?? "Databases")
+  );
+
+  if (state.dbStatus.installed) {
+    const dbActions = el("div", "formats-quick-actions");
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "formats-link-btn";
+    addBtn.textContent = "+ Add";
+    addBtn.addEventListener("click", () => {
+      closeFormatsPopout();
+      vscode.postMessage({ type: "addDbConnection" });
+    });
+
+    const manageBtn = document.createElement("button");
+    manageBtn.type = "button";
+    manageBtn.className = "formats-link-btn";
+    manageBtn.textContent = "Manage";
+    manageBtn.addEventListener("click", () => {
+      closeFormatsPopout();
+      vscode.postMessage({ type: "manageDbConnections" });
+    });
+
+    dbActions.append(addBtn, manageBtn);
+    dbHeader.appendChild(dbActions);
+    dbSection.appendChild(dbHeader);
+
+    if (state.dbStatus.connections.length === 0) {
+      dbSection.appendChild(
+        el(
+          "div",
+          "formats-db-note",
+          "No saved connections yet. Click + Add to connect MySQL."
+        )
+      );
+    } else {
+      const dbList = el("div", "formats-list");
+      for (const conn of state.dbStatus.connections) {
+        const rowWrap = el("div", "format-db-row");
+        const row = el("label", "checkbox-row format-opt-row format-db-label");
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = !state.excludedDbConnections.has(conn.id);
+        cb.addEventListener("change", () => {
+          if (cb.checked) {
+            state.excludedDbConnections.delete(conn.id);
+          } else {
+            state.excludedDbConnections.add(conn.id);
+          }
+          updateFormatsButton();
+          triggerSearchImmediate();
+        });
+        row.append(
+          cb,
+          el("span", "format-opt-label", conn.name),
+          el("span", "format-opt-exts", conn.detail)
+        );
+
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "action-pill";
+        openBtn.textContent = "↗";
+        openBtn.title = `Open ${conn.name} in DripView`;
+        openBtn.addEventListener("click", () => {
+          closeFormatsPopout();
+          vscode.postMessage({
+            type: "openDbConnection",
+            uri: conn.uri,
+            format: conn.format,
+          });
+        });
+
+        rowWrap.append(row, openBtn);
+        dbList.appendChild(rowWrap);
+      }
+      dbSection.appendChild(dbList);
+      dbSection.appendChild(
+        el(
+          "div",
+          "formats-db-note",
+          "Text mode searches cached schema · Col : Value queries rows (Enter)"
+        )
+      );
+    }
+  } else {
+    dbSection.appendChild(dbHeader);
+    const installBtn = document.createElement("button");
+    installBtn.type = "button";
+    installBtn.className = "formats-install-btn";
+    installBtn.append(
+      el("span", "format-opt-label", "+ Connect MySQL…"),
+      el("span", "format-opt-exts", "Install DripDB extension")
+    );
+    installBtn.addEventListener("click", () => {
+      closeFormatsPopout();
+      vscode.postMessage({ type: "installDbExtension" });
+    });
+    dbSection.appendChild(installBtn);
+  }
+
+  formatsPopout.appendChild(dbSection);
 }
 
 function renderBanner(): void {
@@ -878,7 +1084,7 @@ function renderBanner(): void {
     bannerEl.textContent = state.errorMessage;
     return;
   }
-  if (!state.binaryAvailable) {
+  if (!state.binaryAvailable && getEnabledDbConnections().length === 0) {
     bannerEl.className = "banner warn";
     bannerEl.textContent = state.binaryInfo;
     return;
@@ -888,6 +1094,7 @@ function renderBanner(): void {
 
 function renderStatus(): void {
   cancelBtn.classList.toggle("hidden", !state.searching);
+  statusBar.replaceChildren(statusText);
 
   if (!hasActiveQuery()) {
     statusText.textContent =
@@ -899,7 +1106,7 @@ function renderStatus(): void {
 
   const matchedFileCount = state.fileOrder.length;
   const matchWord = state.totalMatches === 1 ? "result" : "results";
-  const fileWord = matchedFileCount === 1 ? "file" : "files";
+  const fileWord = matchedFileCount === 1 ? "source" : "sources";
 
   if (state.searching) {
     statusText.textContent = `Searching… ${state.totalMatches} ${matchWord} in ${matchedFileCount} ${fileWord} (${state.filesSearched} scanned)`;
@@ -907,6 +1114,18 @@ function renderStatus(): void {
     const timePart =
       state.durationMs !== null ? ` · ${state.durationMs}ms` : "";
     statusText.textContent = `${state.totalMatches} ${matchWord} in ${matchedFileCount} ${fileWord} (${state.filesSearched} scanned${timePart})`;
+  }
+
+  if (state.pendingDbQuery) {
+    const queryDbBtn = document.createElement("button");
+    queryDbBtn.type = "button";
+    queryDbBtn.className = "status-action-btn";
+    queryDbBtn.textContent = "Query DBs (Enter)";
+    queryDbBtn.title = "Run Col : Value query against enabled database connections";
+    queryDbBtn.addEventListener("click", () => {
+      triggerSearchImmediate();
+    });
+    statusBar.appendChild(queryDbBtn);
   }
 }
 
@@ -969,6 +1188,10 @@ function closeSqlPopout(): void {
   }
 }
 
+function isRemoteDbFormat(format: DataFormat): boolean {
+  return format === "mysql" || format === "postgres";
+}
+
 function renderSqlPopout(
   filePath: string,
   format: DataFormat,
@@ -978,20 +1201,27 @@ function renderSqlPopout(
   hasValueMatches: boolean
 ): HTMLElement {
   const popout = el("div", "sql-popout");
+  const isRemoteDb = isRemoteDbFormat(format);
   const uniqueRows = new Set(
     matches
       .filter((m): m is Extract<MatchEvent, { kind: "value" }> => m.kind === "value")
       .map((m) => m.row)
   );
 
-  // Variant 1: Exact matched rows (row-ID IN (...))
+  // Variant 1: Exact matched rows (or WHERE filter for remote DBs)
   const exactSec = el("div", "sql-popout-section");
-  const exactHeader = el("div", "sql-popout-title", "Matched rows (exact)");
+  const exactHeader = el(
+    "div",
+    "sql-popout-title",
+    isRemoteDb && hasValueMatches ? "Filtered query (WHERE)" : "Matched rows (exact)"
+  );
   const exactMeta = el(
     "div",
     truncated ? "sql-popout-note warn" : "sql-popout-note",
     !hasValueMatches
       ? "Schema preview (top 100 rows, matched columns pinned)"
+      : isRemoteDb
+      ? "Filters remote table by matched value (LIMIT 200)"
       : truncated
       ? `⚠ Capped at first ${uniqueRows.size} matched row${uniqueRows.size === 1 ? "" : "s"}`
       : `Exact · ${uniqueRows.size} matched row${uniqueRows.size === 1 ? "" : "s"}`
@@ -1012,7 +1242,7 @@ function renderSqlPopout(
       table,
       matches,
       truncated,
-      mode: "exact",
+      mode: isRemoteDb ? "full_filter" : "exact",
       searchMode: state.mode,
       pattern: state.pattern,
       whereColumn: state.whereColumn,
@@ -1035,7 +1265,7 @@ function renderSqlPopout(
       table,
       matches,
       truncated,
-      sqlMode: "exact",
+      sqlMode: isRemoteDb ? "full_filter" : "exact",
       searchMode: state.mode,
       pattern: state.pattern,
       whereColumn: state.whereColumn,
@@ -1049,8 +1279,8 @@ function renderSqlPopout(
   exactSec.append(exactHeader, exactMeta, exactBtns);
   popout.appendChild(exactSec);
 
-  // Variant 2: Full-file filter (uncapped)
-  if (hasValueMatches) {
+  // Variant 2: Full-file filter (uncapped, local file formats only)
+  if (hasValueMatches && !isRemoteDb) {
     const fullSec = el("div", "sql-popout-section");
     const fullHeader = el("div", "sql-popout-title", "Full-file filter (uncapped)");
     const isRegexNote = state.mode === "pattern" && state.useRegex;
@@ -1217,8 +1447,8 @@ function renderOrUpdateFileGroup(filePath: string): void {
   header.title = filePath;
 
   const chevron = el("span", "chevron", group.collapsed ? "▸" : "▾");
-  const nameEl = el("span", "file-name", basename(filePath));
-  const dirEl = el("span", "file-dir", dirnameLabel(filePath));
+  const nameEl = el("span", "file-name", group.displayName ?? basename(filePath));
+  const dirEl = el("span", "file-dir", group.displayDetail ?? dirnameLabel(filePath));
   header.append(chevron, nameEl, dirEl);
   header.addEventListener("click", () => {
     group.collapsed = !group.collapsed;
@@ -1378,7 +1608,10 @@ function renderMatchRow(match: MatchEvent, groupFormat: DataFormat): HTMLElement
     const colLabel = formatColumnLabel(match.column, match.field_path);
     const badge = el("span", "kind-badge schema", "schema");
     const colEl = el("span", "col-name");
-    appendHighlightedText(colEl, colLabel, match.spans, false);
+    const isBrowseAll =
+      state.scope === "schema" &&
+      ["", ".", ".*"].includes(state.pattern.trim());
+    appendHighlightedText(colEl, colLabel, isBrowseAll ? [] : match.spans, false);
     const typeEl = el("span", "col-type", `(${match.data_type})`);
     rowBtn.append(badge, colEl, typeEl);
     rowBtn.title = `Open schema column ${colLabel}`;
@@ -1423,12 +1656,18 @@ function renderMatchRow(match: MatchEvent, groupFormat: DataFormat): HTMLElement
     });
   } else {
     const colLabel = formatColumnLabel(match.column, match.field_path);
-    const locEl = el("span", "row-loc", `${match.row}:`);
+    const isRemote = isRemoteDbFormat(groupFormat);
     const colBadge = el("span", "col-badge", colLabel);
     const valEl = el("span", "val-snippet");
     appendHighlightedText(valEl, match.value, match.spans, true);
-    rowBtn.append(locEl, colBadge, valEl);
-    rowBtn.title = `Row ${match.row}, Column ${colLabel}: ${match.value}`;
+    if (isRemote) {
+      rowBtn.append(colBadge, valEl);
+      rowBtn.title = `Column ${colLabel}: ${match.value}`;
+    } else {
+      const locEl = el("span", "row-loc", `${match.row}:`);
+      rowBtn.append(locEl, colBadge, valEl);
+      rowBtn.title = `Row ${match.row}, Column ${colLabel}: ${match.value}`;
+    }
     rowBtn.addEventListener("click", () => {
       vscode.postMessage({
         type: "openResult",
@@ -1437,9 +1676,17 @@ function renderMatchRow(match: MatchEvent, groupFormat: DataFormat): HTMLElement
           format: groupFormat,
           kind: "value",
           table: match.table,
-          row: match.row,
+          row: isRemote ? undefined : match.row,
           column: match.column,
           fieldPath: match.field_path,
+          value: match.value,
+          where: isRemote
+            ? {
+                column: match.column,
+                value: match.value,
+                matchCase: state.matchCase,
+              }
+            : undefined,
           pattern: state.pattern,
           useRegex: state.useRegex,
           matchCase: state.matchCase,

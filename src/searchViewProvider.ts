@@ -2,6 +2,12 @@ import * as crypto from "crypto";
 import * as path from "path";
 import * as vscode from "vscode";
 import { resolveBinary } from "./binaryResolver";
+import {
+  discoverSearchSources,
+  type DataSearchSourceApiV1,
+  type DbProviderStatus,
+  type SearchSourceRegistration,
+} from "./dbSourceProtocol";
 import { openDataTarget } from "./openResult";
 import {
   buildArgs,
@@ -18,6 +24,8 @@ import type {
 } from "./shared/types";
 import type { DataTargetV1, ViewerPreferences } from "./viewerProtocol";
 
+const PREFERRED_DB_EXTENSION_ID = "dripgrep.dripdb";
+
 export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = "dripgrep.searchView";
 
@@ -26,8 +34,19 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
   private pendingFolder?: string;
   private pendingWhereQuery?: { column: string; value: string };
   private readonly runner = new SearchRunner();
+  private activeDbCancel: vscode.CancellationTokenSource | null = null;
+  private activeSearchId = 0;
 
-  constructor(private readonly context: vscode.ExtensionContext) {}
+  private dbSourceReg: SearchSourceRegistration | null = null;
+  private dbApi: DataSearchSourceApiV1 | null = null;
+  private dbConnSub: vscode.Disposable | null = null;
+  private readonly extChangeSub: vscode.Disposable;
+
+  constructor(private readonly context: vscode.ExtensionContext) {
+    this.extChangeSub = vscode.extensions.onDidChange(() => {
+      void this.refreshDbProviderAndNotify();
+    });
+  }
 
   public resolveWebviewView(webviewView: vscode.WebviewView): void {
     this.view = webviewView;
@@ -44,7 +63,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
     webviewView.webview.html = this.getHtml(webviewView.webview);
 
     webviewView.onDidDispose(() => {
-      this.runner.dispose();
+      this.cancelActiveSearch();
       this.isWebviewReady = false;
       if (this.view === webviewView) {
         this.view = undefined;
@@ -88,7 +107,89 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
   }
 
   public dispose(): void {
-    this.runner.dispose();
+    this.cancelActiveSearch();
+    this.dbConnSub?.dispose();
+    this.extChangeSub.dispose();
+  }
+
+  private cancelActiveSearch(): void {
+    this.activeSearchId += 1;
+    this.runner.cancel();
+    if (this.activeDbCancel) {
+      this.activeDbCancel.cancel();
+      this.activeDbCancel.dispose();
+      this.activeDbCancel = null;
+    }
+  }
+
+  private async getDbProvider(): Promise<{
+    reg: SearchSourceRegistration | null;
+    api: DataSearchSourceApiV1 | null;
+  }> {
+    const sources = discoverSearchSources(vscode.extensions.all);
+    const preferred =
+      sources.find(
+        (s) => s.extensionId.toLowerCase() === PREFERRED_DB_EXTENSION_ID
+      ) ??
+      sources[0] ??
+      null;
+
+    if (!preferred) {
+      this.dbSourceReg = null;
+      this.dbApi = null;
+      this.dbConnSub?.dispose();
+      this.dbConnSub = null;
+      return { reg: null, api: null };
+    }
+
+    if (this.dbSourceReg?.extensionId === preferred.extensionId && this.dbApi) {
+      return { reg: this.dbSourceReg, api: this.dbApi };
+    }
+
+    this.dbSourceReg = preferred;
+    const ext = vscode.extensions.getExtension<DataSearchSourceApiV1>(
+      preferred.extensionId
+    );
+    if (!ext) {
+      return { reg: preferred, api: null };
+    }
+
+    try {
+      const api = ext.isActive ? ext.exports : await ext.activate();
+      if (api && api.version === 1) {
+        this.dbApi = api;
+        this.dbConnSub?.dispose();
+        this.dbConnSub = api.onDidChangeConnections(() => {
+          void this.refreshDbProviderAndNotify();
+        });
+        return { reg: preferred, api };
+      }
+    } catch {
+      // Ignore activation failure; status falls back to empty connection list.
+    }
+    return { reg: preferred, api: null };
+  }
+
+  private async getDbStatus(): Promise<DbProviderStatus> {
+    const { reg, api } = await this.getDbProvider();
+    if (!reg) {
+      return { installed: false, connections: [] };
+    }
+    const connections = api ? await api.listConnections().catch(() => []) : [];
+    return {
+      installed: true,
+      extensionId: reg.extensionId,
+      label: reg.label,
+      addCommand: reg.addCommand,
+      manageCommand: reg.manageCommand,
+      connections,
+    };
+  }
+
+  private async refreshDbProviderAndNotify(): Promise<void> {
+    if (!this.isWebviewReady) return;
+    const dbStatus = await this.getDbStatus();
+    this.postMessage({ type: "dbSourcesUpdated", dbStatus });
   }
 
   private toWorkspaceRelativeOrAbsolute(folderPath: string): string {
@@ -167,9 +268,12 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
           configuredPath: cfg.binaryPath,
           extensionPath: this.context.extensionPath,
         });
-        const formats = binResult.resolved
-          ? await querySupportedFormats(binResult.resolved.command)
-          : [...DEFAULT_FORMAT_SPECS];
+        const [formats, dbStatus] = await Promise.all([
+          binResult.resolved
+            ? querySupportedFormats(binResult.resolved.command)
+            : Promise.resolve([...DEFAULT_FORMAT_SPECS]),
+          this.getDbStatus(),
+        ]);
         this.postMessage({
           type: "init",
           defaults: {
@@ -184,6 +288,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
           binaryInfo: binResult.resolved
             ? `${binResult.resolved.command} (${binResult.resolved.source})`
             : "dripgrep binary not found. Set dripgrep.binaryPath or install dripgrep on PATH.",
+          dbStatus,
         });
         if (this.pendingFolder !== undefined) {
           this.postMessage({ type: "setFolder", folder: this.pendingFolder });
@@ -201,12 +306,49 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       }
 
       case "search": {
-        this.startSearch(msg.request);
+        void this.startSearch(msg.request);
         break;
       }
 
       case "cancel": {
-        this.runner.cancel();
+        this.cancelActiveSearch();
+        break;
+      }
+
+      case "addDbConnection": {
+        const { reg } = await this.getDbProvider();
+        if (reg?.addCommand) {
+          await vscode.commands.executeCommand(reg.addCommand);
+          await this.refreshDbProviderAndNotify();
+        } else {
+          await this.promptInstallDbExtension();
+        }
+        break;
+      }
+
+      case "manageDbConnections": {
+        const { reg } = await this.getDbProvider();
+        if (reg?.manageCommand) {
+          await vscode.commands.executeCommand(reg.manageCommand);
+          await this.refreshDbProviderAndNotify();
+        } else {
+          await this.promptInstallDbExtension();
+        }
+        break;
+      }
+
+      case "installDbExtension": {
+        await this.promptInstallDbExtension();
+        break;
+      }
+
+      case "openDbConnection": {
+        await openDataTarget(
+          msg.uri,
+          msg.format,
+          { version: 1 },
+          this.getViewerPreferences()
+        );
         break;
       }
 
@@ -222,7 +364,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
             row: t.row,
             column: t.column,
             field_path: t.fieldPath,
-            value: "",
+            value: t.value ?? "",
             spans: [],
           };
           sql = generateMatchSql({
@@ -250,6 +392,12 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
           })?.sql;
         }
 
+        const whereTarget =
+          t.where ??
+          (t.kind === "value" && t.column && t.value !== undefined
+            ? { column: t.column, value: t.value, matchCase: t.matchCase }
+            : undefined);
+
         const dataTarget: DataTargetV1 = {
           version: 1,
           kind: t.kind,
@@ -264,6 +412,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
                 caseSensitive: t.matchCase,
               }
             : undefined,
+          where: whereTarget,
           sql,
         };
         await openDataTarget(
@@ -309,6 +458,21 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
           void vscode.window.showWarningMessage(sqlRes.warning);
         }
 
+        const whereTarget =
+          msg.searchMode === "where" && firstCol
+            ? {
+                column: firstCol,
+                value: msg.whereValue ?? valueMatches[0]?.value ?? "",
+                matchCase: msg.matchCase,
+              }
+            : firstCol && valueMatches[0]
+            ? {
+                column: firstCol,
+                value: valueMatches[0].value,
+                matchCase: true,
+              }
+            : undefined;
+
         const dataTarget: DataTargetV1 = {
           version: 1,
           kind: rows.length > 0 ? "value" : "schema",
@@ -323,6 +487,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
                 caseSensitive: msg.matchCase,
               }
             : undefined,
+          where: whereTarget,
           sql: sqlRes?.sql,
         };
         await openDataTarget(
@@ -396,13 +561,29 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
     }
   }
 
-  private startSearch(request: SearchRequest): void {
+  private async promptInstallDbExtension(): Promise<void> {
+    try {
+      await vscode.commands.executeCommand(
+        "extension.open",
+        PREFERRED_DB_EXTENSION_ID
+      );
+    } catch {
+      void vscode.window.showInformationMessage(
+        "Install DripDB (dripgrep.dripdb) to manage MySQL connections for DripGrep and DripView."
+      );
+    }
+  }
+
+  private async startSearch(request: SearchRequest): Promise<void> {
+    const isSchemaBrowse =
+      (request.mode ?? "pattern") === "pattern" && request.scope === "schema";
     const isEmptyQuery =
       request.mode === "where"
         ? !request.whereColumn?.trim() || (request.whereValue ?? "") === ""
-        : !request.pattern;
+        : !isSchemaBrowse && !request.pattern;
+
     if (isEmptyQuery) {
-      this.runner.cancel();
+      this.cancelActiveSearch();
       this.postMessage({
         type: "searchFinished",
         searchId: request.searchId,
@@ -414,13 +595,24 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       return;
     }
 
-    const cfg = this.getConfig();
-    const binResult = resolveBinary({
-      configuredPath: cfg.binaryPath,
-      extensionPath: this.context.extensionPath,
-    });
+    this.cancelActiveSearch();
+    this.activeSearchId = request.searchId;
 
-    if (!binResult.resolved) {
+    const cfg = this.getConfig();
+    const enabledDbIds = request.enabledDbConnections ?? [];
+    const shouldRunLocal = !request.skipLocalFiles;
+    const shouldRunDb =
+      enabledDbIds.length > 0 &&
+      (request.mode !== "where" || request.trigger === "immediate");
+
+    const binResult = shouldRunLocal
+      ? resolveBinary({
+          configuredPath: cfg.binaryPath,
+          extensionPath: this.context.extensionPath,
+        })
+      : { resolved: null, searched: [] };
+
+    if (shouldRunLocal && !binResult.resolved && !shouldRunDb) {
       this.postMessage({
         type: "searchError",
         searchId: request.searchId,
@@ -430,40 +622,149 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       return;
     }
 
-    const { roots, cwd } = this.resolveSearchRoots(request.folderFilter);
-    const args = buildArgs(request, roots, {
-      maxMatchesPerFile: request.maxMatchesPerFile ?? cfg.maxMatchesPerFile,
-      threads: cfg.threads,
-      noText: request.noText ?? cfg.noText,
-      allTypes: request.allTypes ?? cfg.allTypes,
-    });
+    if (!shouldRunLocal && !shouldRunDb) {
+      this.postMessage({
+        type: "searchFinished",
+        searchId: request.searchId,
+        exitCode: 0,
+        durationMs: 0,
+        cancelled: false,
+        stderr: "",
+      });
+      return;
+    }
 
+    const startedAt = Date.now();
     this.postMessage({ type: "searchStarted", searchId: request.searchId });
 
-    this.runner.start(
-      binResult.resolved.command,
-      args,
-      request.searchId,
-      {
-        onEvents: (searchId, events) => {
-          this.postMessage({ type: "searchEvents", searchId, events });
-        },
-        onDone: (res) => {
-          this.postMessage({
-            type: "searchFinished",
-            searchId: res.searchId,
-            exitCode: res.exitCode,
-            durationMs: res.durationMs,
-            cancelled: res.cancelled,
-            stderr: res.stderr,
-          });
-        },
-        onError: (searchId, message) => {
-          this.postMessage({ type: "searchError", searchId, message });
-        },
-      },
-      cwd
-    );
+    const tasks: Array<
+      Promise<{ exitCode: number | null; cancelled: boolean; stderr: string }>
+    > = [];
+
+    if (shouldRunLocal && binResult.resolved) {
+      const { roots, cwd } = this.resolveSearchRoots(request.folderFilter);
+      const args = buildArgs(request, roots, {
+        maxMatchesPerFile: request.maxMatchesPerFile ?? cfg.maxMatchesPerFile,
+        threads: cfg.threads,
+        noText: request.noText ?? cfg.noText,
+        allTypes: request.allTypes ?? cfg.allTypes,
+      });
+
+      const resolvedCmd = binResult.resolved.command;
+      tasks.push(
+        new Promise((resolve) => {
+          this.runner.start(
+            resolvedCmd,
+            args,
+            request.searchId,
+            {
+              onEvents: (searchId, events) => {
+                if (this.activeSearchId === searchId) {
+                  this.postMessage({ type: "searchEvents", searchId, events });
+                }
+              },
+              onDone: (res) => {
+                resolve({
+                  exitCode: res.exitCode,
+                  cancelled: res.cancelled,
+                  stderr: res.stderr,
+                });
+              },
+              onError: (searchId, message) => {
+                resolve({
+                  exitCode: 2,
+                  cancelled: false,
+                  stderr: message,
+                });
+              },
+            },
+            cwd
+          );
+        })
+      );
+    }
+
+    if (shouldRunDb) {
+      const dbCancel = new vscode.CancellationTokenSource();
+      this.activeDbCancel = dbCancel;
+      tasks.push(
+        (async () => {
+          try {
+            const { api } = await this.getDbProvider();
+            if (!api || dbCancel.token.isCancellationRequested) {
+              return { exitCode: 0, cancelled: dbCancel.token.isCancellationRequested, stderr: "" };
+            }
+            const cols = request.columns
+              .split(",")
+              .map((c) => c.trim())
+              .filter(Boolean);
+            await api.search(
+              {
+                mode: request.mode ?? "pattern",
+                pattern: request.pattern,
+                whereColumn: request.whereColumn,
+                whereValue: request.whereValue,
+                matchCase: request.matchCase,
+                useRegex: request.useRegex,
+                scope: request.scope,
+                columns: cols,
+                maxMatchesPerSource:
+                  request.maxMatchesPerFile ?? cfg.maxMatchesPerFile,
+                connectionIds: enabledDbIds,
+              },
+              (events) => {
+                if (
+                  this.activeSearchId === request.searchId &&
+                  !dbCancel.token.isCancellationRequested
+                ) {
+                  this.postMessage({
+                    type: "searchEvents",
+                    searchId: request.searchId,
+                    events,
+                  });
+                }
+              },
+              dbCancel.token
+            );
+            return {
+              exitCode: 0,
+              cancelled: dbCancel.token.isCancellationRequested,
+              stderr: "",
+            };
+          } catch (err: unknown) {
+            return {
+              exitCode: 2,
+              cancelled: dbCancel.token.isCancellationRequested,
+              stderr: err instanceof Error ? err.message : String(err),
+            };
+          } finally {
+            if (this.activeDbCancel === dbCancel) {
+              this.activeDbCancel = null;
+            }
+            dbCancel.dispose();
+          }
+        })()
+      );
+    }
+
+    const results = await Promise.all(tasks);
+    if (this.activeSearchId !== request.searchId) {
+      return;
+    }
+
+    const anyCancelled = results.some((r) => r.cancelled);
+    const errors = results
+      .filter((r) => r.exitCode === 2 && r.stderr)
+      .map((r) => r.stderr);
+
+    this.postMessage({
+      type: "searchFinished",
+      searchId: request.searchId,
+      exitCode: errors.length > 0 ? 2 : 0,
+      durationMs: Date.now() - startedAt,
+      cancelled: anyCancelled,
+      stderr: errors.join("\n"),
+    });
   }
 
   private postMessage(msg: HostToWebviewMessage): void {

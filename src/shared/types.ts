@@ -1,3 +1,7 @@
+import type { DbProviderStatus } from "../dbSourceProtocol";
+
+export type { DbProviderStatus, DbSourceConnectionInfo } from "../dbSourceProtocol";
+
 export type DataFormat =
   | "parquet"
   | "arrow_ipc"
@@ -8,6 +12,8 @@ export type DataFormat =
   | "json"
   | "sqlite"
   | "xlsx"
+  | "mysql"
+  | "postgres"
   | "h5ad"
   | "zarr"
   | "vcf"
@@ -48,6 +54,8 @@ export interface BeginEvent {
   type: "begin";
   path: string;
   format: DataFormat;
+  displayName?: string;
+  displayDetail?: string;
 }
 
 export interface SchemaMatchEvent {
@@ -117,6 +125,9 @@ export interface SearchRequest {
   maxMatchesPerFile?: number;
   includeTypes?: string[];
   excludeTypes?: string[];
+  enabledDbConnections?: string[];
+  skipLocalFiles?: boolean;
+  trigger?: "debounce" | "immediate";
 }
 
 export interface OpenResultPayload {
@@ -127,6 +138,12 @@ export interface OpenResultPayload {
   row?: number;
   column?: string;
   fieldPath?: string;
+  value?: string;
+  where?: {
+    column: string;
+    value: string;
+    matchCase?: boolean;
+  };
   pattern?: string;
   useRegex?: boolean;
   matchCase?: boolean;
@@ -169,7 +186,11 @@ export type WebviewToHostMessage =
       matchCase: boolean;
     }
   | { type: "copyText"; text: string; label: string }
-  | { type: "openFile"; path: string };
+  | { type: "openFile"; path: string }
+  | { type: "addDbConnection" }
+  | { type: "manageDbConnections" }
+  | { type: "installDbExtension" }
+  | { type: "openDbConnection"; uri: string; format: DataFormat };
 
 export interface InitDefaults {
   respectGitignore: boolean;
@@ -186,6 +207,11 @@ export type HostToWebviewMessage =
       defaults: InitDefaults;
       binaryAvailable: boolean;
       binaryInfo: string;
+      dbStatus: DbProviderStatus;
+    }
+  | {
+      type: "dbSourcesUpdated";
+      dbStatus: DbProviderStatus;
     }
   | {
       type: "setFolder";

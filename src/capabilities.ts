@@ -15,6 +15,8 @@ const FORMAT_CAPABILITIES: Record<string, FormatCapabilities> = {
   json: { duckdbQueryable: true, label: "json" },
   sqlite: { duckdbQueryable: true, label: "sqlite" },
   xlsx: { duckdbQueryable: true, label: "xlsx" },
+  mysql: { duckdbQueryable: true, label: "mysql" },
+  postgres: { duckdbQueryable: true, label: "postgres" },
   h5ad: { duckdbQueryable: false, label: "h5ad" },
   zarr: { duckdbQueryable: false, label: "zarr" },
   vcf: { duckdbQueryable: false, label: "vcf" },

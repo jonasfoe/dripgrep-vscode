@@ -10,6 +10,13 @@ import {
 
 let warnedMissingDripView = false;
 
+export function toTargetUri(resourcePath: string): vscode.Uri {
+  if (/^[a-z][a-z0-9+.-]+:\/\//i.test(resourcePath)) {
+    return vscode.Uri.parse(resourcePath);
+  }
+  return vscode.Uri.file(resourcePath);
+}
+
 /**
  * Open a DripGrep match or file-level target using the `dataViewerDeepLink` v1
  * protocol (or user-configured viewer override), falling back cleanly when no
@@ -21,7 +28,7 @@ export async function openDataTarget(
   target: DataTargetV1,
   prefs: ViewerPreferences
 ): Promise<void> {
-  const uri = vscode.Uri.file(filePath);
+  const uri = toTargetUri(filePath);
   const viewers = discoverViewers(vscode.extensions.all);
   const resolved = resolveViewer(format, viewers, prefs);
 
@@ -42,6 +49,17 @@ export async function openDataTarget(
       await vscode.commands.executeCommand("dripview.openAt", uri, target);
       return;
     }
+  }
+
+  if (uri.scheme !== "file") {
+    const choice = await vscode.window.showInformationMessage(
+      "Install DripView (dripgrep.dripview) — or any dataViewerDeepLink-compatible viewer — to open live database connections and matches.",
+      "View DripView in Marketplace"
+    );
+    if (choice) {
+      await vscode.commands.executeCommand("extension.open", "dripgrep.dripview");
+    }
+    return;
   }
 
   await vscode.commands.executeCommand("vscode.open", uri);

@@ -3,9 +3,14 @@ export { buildArgs, querySupportedFormats, SearchRunner } from "./searchRunner";
 export { computeFormatFilters, DEFAULT_FORMAT_SPECS } from "./shared/formats";
 export { getFormatCapabilities } from "./capabilities";
 export {
+  DATA_SEARCH_SOURCE_PROTOCOL_VERSION,
+  discoverSearchSources,
+} from "./dbSourceProtocol";
+export {
   escapeSqlString,
   generateFileSql,
   generateMatchSql,
+  isRemoteDbFormat,
   quoteIdent,
 } from "./sqlGenerator";
 export {
