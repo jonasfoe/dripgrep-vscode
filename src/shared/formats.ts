@@ -54,6 +54,14 @@ export const DEFAULT_FORMAT_SPECS: readonly FormatSpec[] = [
     hasPlainText: true,
     defaultEnabled: false,
   },
+  {
+    id: "sqlite",
+    label: "SQLite",
+    aliases: ["sqlite3", "db"],
+    extensions: [".sqlite", ".sqlite3", ".db"],
+    hasPlainText: false,
+    defaultEnabled: true,
+  },
 ];
 
 export interface ComputedFormatFilters {

@@ -159,7 +159,7 @@ test("computeFormatFilters computes -t/-T flags cleanly from defaults and exclus
 
   // Enabling off-by-default json emits explicit -t include list
   assert.deepEqual(computeFormatFilters(DEFAULT_FORMAT_SPECS, []), {
-    includeTypes: ["parquet", "arrow_ipc", "csv", "tsv", "jsonl", "json"],
+    includeTypes: ["parquet", "arrow_ipc", "csv", "tsv", "jsonl", "json", "sqlite"],
     excludeTypes: [],
     noneSelected: false,
   });
@@ -323,6 +323,49 @@ test("SearchRunner streams dripgrep --json events and supports cancellation", as
       (m) => m.kind === "value" && m.column === "id" && m.value === "42"
     )
   );
+
+  // SQLite live end-to-end check (`testdata/chinook/chinook.sqlite`)
+  const chinookSqlite = path.join(testdataDir, "chinook", "chinook.sqlite");
+  if (fs.existsSync(chinookSqlite)) {
+    const sqliteEvents = [];
+    const sqliteDone = await new Promise((resolve, reject) => {
+      const args = buildArgs(
+        {
+          searchId: 14,
+          mode: "where",
+          pattern: "",
+          whereColumn: "CustomerId",
+          whereValue: "36",
+          matchCase: false,
+          useRegex: true,
+          scope: "all",
+          columns: "",
+          folderFilter: "",
+          respectGitignore: false,
+        },
+        [chinookSqlite],
+        { maxMatchesPerFile: 20, threads: 1 }
+      );
+      runner.start(resolved.command, args, 14, {
+        onEvents: (_id, batch) => sqliteEvents.push(...batch),
+        onDone: resolve,
+        onError: (_id, msg) => reject(new Error(msg)),
+      });
+    });
+    assert.equal(sqliteDone.exitCode, 0);
+    assert.ok(
+      sqliteEvents.some((e) => e.type === "begin" && e.format === "sqlite")
+    );
+    const sqliteMatches = sqliteEvents.filter((e) => e.type === "match");
+    assert.ok(
+      sqliteMatches.some(
+        (m) => m.kind === "value" && m.table === "Customer" && m.row === 35
+      )
+    );
+    assert.ok(
+      sqliteMatches.some((m) => m.kind === "value" && m.table === "Invoice")
+    );
+  }
 
   // Cancellation test: start a search and cancel immediately
   const cancelResult = await new Promise((resolve, reject) => {

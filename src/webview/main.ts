@@ -52,6 +52,7 @@ const state = {
   filtersExpanded: false,
   warningsExpanded: false,
   openSqlPopoutFile: null as string | null,
+  openSqlPopoutKey: null as string | null,
   maxMatchesPerFile: 200,
   binaryAvailable: true,
   binaryInfo: "",
@@ -473,6 +474,7 @@ function resetResults(): void {
   state.fileOrder = [];
   state.warnings = [];
   state.openSqlPopoutFile = null;
+  state.openSqlPopoutKey = null;
   state.totalMatches = 0;
   state.filesSearched = 0;
   state.durationMs = null;
@@ -516,6 +518,23 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
       if (hasActiveQuery()) {
         triggerSearchImmediate();
       }
+      break;
+    }
+
+    case "setWhereQuery": {
+      state.mode = "where";
+      patternModeBtn.classList.remove("active");
+      whereModeBtn.classList.add("active");
+      inputWrap.classList.add("hidden");
+      whereWrap.classList.remove("hidden");
+      scopeGroup.classList.add("hidden");
+      whereHintEl.classList.remove("hidden");
+      state.whereColumn = msg.column;
+      state.whereValue = msg.value;
+      whereColInput.value = msg.column;
+      whereValInput.value = msg.value;
+      whereValInput.focus();
+      triggerSearchImmediate();
       break;
     }
 
@@ -865,16 +884,26 @@ function formatColumnLabel(column: string, fieldPath?: string): string {
 }
 
 function closeSqlPopout(): void {
-  const prev = state.openSqlPopoutFile;
-  if (!prev) return;
+  const prevFile = state.openSqlPopoutFile;
+  if (!prevFile && !state.openSqlPopoutKey) return;
   state.openSqlPopoutFile = null;
-  renderOrUpdateFileGroup(prev);
+  state.openSqlPopoutKey = null;
+  if (prevFile) {
+    renderOrUpdateFileGroup(prevFile);
+  }
 }
 
-function renderSqlPopout(group: FileResultGroup, hasValueMatches: boolean): HTMLElement {
+function renderSqlPopout(
+  filePath: string,
+  format: DataFormat,
+  table: string | null,
+  matches: MatchEvent[],
+  truncated: boolean,
+  hasValueMatches: boolean
+): HTMLElement {
   const popout = el("div", "sql-popout");
   const uniqueRows = new Set(
-    group.matches
+    matches
       .filter((m): m is Extract<MatchEvent, { kind: "value" }> => m.kind === "value")
       .map((m) => m.row)
   );
@@ -884,10 +913,10 @@ function renderSqlPopout(group: FileResultGroup, hasValueMatches: boolean): HTML
   const exactHeader = el("div", "sql-popout-title", "Matched rows (exact)");
   const exactMeta = el(
     "div",
-    group.truncated ? "sql-popout-note warn" : "sql-popout-note",
+    truncated ? "sql-popout-note warn" : "sql-popout-note",
     !hasValueMatches
       ? "Schema preview (top 100 rows, matched columns pinned)"
-      : group.truncated
+      : truncated
       ? `⚠ Capped at first ${uniqueRows.size} matched row${uniqueRows.size === 1 ? "" : "s"}`
       : `Exact · ${uniqueRows.size} matched row${uniqueRows.size === 1 ? "" : "s"}`
   );
@@ -902,10 +931,11 @@ function renderSqlPopout(group: FileResultGroup, hasValueMatches: boolean): HTML
     vscode.postMessage({
       type: "copySql",
       scope: "file",
-      path: group.path,
-      format: group.format,
-      matches: group.matches,
-      truncated: group.truncated,
+      path: filePath,
+      format,
+      table,
+      matches,
+      truncated,
       mode: "exact",
       searchMode: state.mode,
       pattern: state.pattern,
@@ -924,10 +954,11 @@ function renderSqlPopout(group: FileResultGroup, hasValueMatches: boolean): HTML
     closeSqlPopout();
     vscode.postMessage({
       type: "openFileMatches",
-      path: group.path,
-      format: group.format,
-      matches: group.matches,
-      truncated: group.truncated,
+      path: filePath,
+      format,
+      table,
+      matches,
+      truncated,
       sqlMode: "exact",
       searchMode: state.mode,
       pattern: state.pattern,
@@ -965,10 +996,11 @@ function renderSqlPopout(group: FileResultGroup, hasValueMatches: boolean): HTML
       vscode.postMessage({
         type: "copySql",
         scope: "file",
-        path: group.path,
-        format: group.format,
-        matches: group.matches,
-        truncated: group.truncated,
+        path: filePath,
+        format,
+        table,
+        matches,
+        truncated,
         mode: "full_filter",
         searchMode: state.mode,
         pattern: state.pattern,
@@ -987,10 +1019,11 @@ function renderSqlPopout(group: FileResultGroup, hasValueMatches: boolean): HTML
       closeSqlPopout();
       vscode.postMessage({
         type: "openFileMatches",
-        path: group.path,
-        format: group.format,
-        matches: group.matches,
-        truncated: group.truncated,
+        path: filePath,
+        format,
+        table,
+        matches,
+        truncated,
         sqlMode: "full_filter",
         searchMode: state.mode,
         pattern: state.pattern,
@@ -1007,6 +1040,72 @@ function renderSqlPopout(group: FileResultGroup, hasValueMatches: boolean): HTML
   }
 
   return popout;
+}
+
+function buildSqlAndOpenActions(
+  filePath: string,
+  format: DataFormat,
+  table: string | null,
+  matches: MatchEvent[],
+  truncated: boolean,
+  popoutKey: string
+): HTMLElement {
+  const actions = el("div", "file-actions");
+  const isPopOpen = state.openSqlPopoutKey === popoutKey;
+  if (isPopOpen) {
+    actions.classList.add("pinned");
+  }
+
+  const sqlPopBtn = document.createElement("button");
+  sqlPopBtn.type = "button";
+  sqlPopBtn.className = isPopOpen
+    ? "action-pill sql-popout-trigger active"
+    : "action-pill sql-popout-trigger";
+  sqlPopBtn.textContent = "SQL ▾";
+  sqlPopBtn.title = "SQL options (exact matched rows vs. full-file filter)";
+  sqlPopBtn.addEventListener("click", () => {
+    const prevFile = state.openSqlPopoutFile;
+    if (state.openSqlPopoutKey === popoutKey) {
+      state.openSqlPopoutKey = null;
+      state.openSqlPopoutFile = null;
+    } else {
+      state.openSqlPopoutKey = popoutKey;
+      state.openSqlPopoutFile = filePath;
+    }
+    if (prevFile && prevFile !== filePath) {
+      renderOrUpdateFileGroup(prevFile);
+    }
+    renderOrUpdateFileGroup(filePath);
+  });
+  actions.appendChild(sqlPopBtn);
+
+  const openAllBtn = document.createElement("button");
+  openAllBtn.type = "button";
+  openAllBtn.className = "action-pill";
+  openAllBtn.textContent = "↗";
+  openAllBtn.title = table
+    ? `Open matched rows in ${table}`
+    : "Open matched rows in data viewer";
+  openAllBtn.addEventListener("click", () => {
+    vscode.postMessage({
+      type: "openFileMatches",
+      path: filePath,
+      format,
+      table,
+      matches,
+      truncated,
+      sqlMode: "exact",
+      searchMode: state.mode,
+      pattern: state.pattern,
+      whereColumn: state.whereColumn,
+      whereValue: state.whereValue,
+      useRegex: state.useRegex,
+      matchCase: state.matchCase,
+    });
+  });
+  actions.appendChild(openAllBtn);
+
+  return actions;
 }
 
 function renderOrUpdateFileGroup(filePath: string): void {
@@ -1030,6 +1129,7 @@ function renderOrUpdateFileGroup(filePath: string): void {
   container.replaceChildren();
 
   const caps = getFormatCapabilities(group.format);
+  const hasTableGrouping = group.matches.some((m) => m.table !== null);
   const hasQueryableMatches = group.matches.some((m) => m.kind !== "metadata");
   const hasValueMatches = group.matches.some((m) => m.kind === "value");
 
@@ -1049,51 +1149,48 @@ function renderOrUpdateFileGroup(filePath: string): void {
     renderOrUpdateFileGroup(filePath);
   });
 
-  const actions = el("div", "file-actions");
-  if (state.openSqlPopoutFile === group.path) {
-    actions.classList.add("pinned");
-  }
-  if (caps.duckdbQueryable && hasQueryableMatches) {
-    const sqlPopBtn = document.createElement("button");
-    sqlPopBtn.type = "button";
-    sqlPopBtn.className =
-      state.openSqlPopoutFile === group.path
-        ? "action-pill sql-popout-trigger active"
-        : "action-pill sql-popout-trigger";
-    sqlPopBtn.textContent = "SQL ▾";
-    sqlPopBtn.title = "SQL options (exact matched rows vs. full-file filter)";
-    sqlPopBtn.addEventListener("click", () => {
-      const prev = state.openSqlPopoutFile;
-      state.openSqlPopoutFile = prev === group.path ? null : group.path;
-      if (prev && prev !== group.path) {
-        renderOrUpdateFileGroup(prev);
-      }
-      renderOrUpdateFileGroup(group.path);
-    });
-    actions.appendChild(sqlPopBtn);
-
-    const openAllBtn = document.createElement("button");
-    openAllBtn.type = "button";
-    openAllBtn.className = "action-pill";
-    openAllBtn.textContent = "↗";
-    openAllBtn.title = "Open matched rows in data viewer";
-    openAllBtn.addEventListener("click", () => {
-      vscode.postMessage({
-        type: "openFileMatches",
-        path: group.path,
-        format: group.format,
-        matches: group.matches,
-        truncated: group.truncated,
-        sqlMode: "exact",
-        searchMode: state.mode,
-        pattern: state.pattern,
-        whereColumn: state.whereColumn,
-        whereValue: state.whereValue,
-        useRegex: state.useRegex,
-        matchCase: state.matchCase,
+  let actions: HTMLElement;
+  if (!hasTableGrouping && caps.duckdbQueryable && hasQueryableMatches) {
+    actions = buildSqlAndOpenActions(
+      group.path,
+      group.format,
+      null,
+      group.matches,
+      group.truncated,
+      group.path
+    );
+  } else {
+    actions = el("div", "file-actions");
+    if (caps.duckdbQueryable) {
+      const openDbBtn = document.createElement("button");
+      openDbBtn.type = "button";
+      openDbBtn.className = "action-pill";
+      openDbBtn.textContent = "↗";
+      openDbBtn.title = "Open database in data viewer";
+      openDbBtn.addEventListener("click", () => {
+        const firstTable =
+          group.matches.find((m) => m.table !== null)?.table ?? null;
+        const firstTableMatches = firstTable
+          ? group.matches.filter((m) => m.table === firstTable)
+          : group.matches;
+        vscode.postMessage({
+          type: "openFileMatches",
+          path: group.path,
+          format: group.format,
+          table: firstTable,
+          matches: firstTableMatches,
+          truncated: group.truncated,
+          sqlMode: "exact",
+          searchMode: state.mode,
+          pattern: state.pattern,
+          whereColumn: state.whereColumn,
+          whereValue: state.whereValue,
+          useRegex: state.useRegex,
+          matchCase: state.matchCase,
+        });
       });
-    });
-    actions.appendChild(openAllBtn);
+      actions.appendChild(openDbBtn);
+    }
   }
 
   const formatBadge = el("span", "format-badge", caps.label);
@@ -1106,17 +1203,91 @@ function renderOrUpdateFileGroup(filePath: string): void {
   headerRow.append(header, actions, formatBadge, countBadge);
   container.appendChild(headerRow);
 
-  if (state.openSqlPopoutFile === group.path) {
-    container.appendChild(renderSqlPopout(group, hasValueMatches));
+  if (!hasTableGrouping && state.openSqlPopoutKey === group.path) {
+    container.appendChild(
+      renderSqlPopout(
+        group.path,
+        group.format,
+        null,
+        group.matches,
+        group.truncated,
+        hasValueMatches
+      )
+    );
   }
 
   if (group.collapsed) return;
 
-  const list = el("div", "match-list");
-  for (const match of group.matches) {
-    list.appendChild(renderMatchRow(match, group.format));
+  if (!hasTableGrouping) {
+    const list = el("div", "match-list");
+    for (const match of group.matches) {
+      list.appendChild(renderMatchRow(match, group.format));
+    }
+    container.appendChild(list);
+    return;
   }
-  container.appendChild(list);
+
+  // Group multi-table results (`sqlite`, future `duckdb`) as File -> Table -> Matches
+  const byTable = new Map<string, MatchEvent[]>();
+  for (const match of group.matches) {
+    const key = match.table ?? "";
+    let arr = byTable.get(key);
+    if (!arr) {
+      arr = [];
+      byTable.set(key, arr);
+    }
+    arr.push(match);
+  }
+
+  for (const [tableName, tableMatches] of byTable.entries()) {
+    const tableGroup = el("div", "table-group");
+    if (tableName !== "") {
+      const tableHeader = el("div", "table-header-row");
+      tableHeader.appendChild(el("span", "table-name", `table: ${tableName}`));
+
+      const tableHasQueryable = tableMatches.some((m) => m.kind !== "metadata");
+      const tableHasValues = tableMatches.some((m) => m.kind === "value");
+      const popKey = `${group.path}::${tableName}`;
+
+      if (caps.duckdbQueryable && tableHasQueryable) {
+        tableHeader.appendChild(
+          buildSqlAndOpenActions(
+            group.path,
+            group.format,
+            tableName,
+            tableMatches,
+            group.truncated,
+            popKey
+          )
+        );
+      }
+
+      tableHeader.appendChild(
+        el("span", "count-badge", String(tableMatches.length))
+      );
+      tableGroup.appendChild(tableHeader);
+
+      if (state.openSqlPopoutKey === popKey) {
+        tableGroup.appendChild(
+          renderSqlPopout(
+            group.path,
+            group.format,
+            tableName,
+            tableMatches,
+            group.truncated,
+            tableHasValues
+          )
+        );
+      }
+    }
+
+    const list = el("div", "match-list");
+    for (const match of tableMatches) {
+      list.appendChild(renderMatchRow(match, group.format));
+    }
+    tableGroup.appendChild(list);
+    container.appendChild(tableGroup);
+  }
 }
 
 function renderMatchRow(match: MatchEvent, groupFormat: DataFormat): HTMLElement {

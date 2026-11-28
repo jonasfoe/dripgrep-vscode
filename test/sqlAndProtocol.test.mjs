@@ -155,6 +155,27 @@ test("generateMatchSql uses file_row_number + EXCLUDE for Parquet and QUALIFY fo
   assert.ok(schemaMatch);
   assert.match(schemaMatch.sql, /^-- Database: \/tmp\/sample\.duckdb\nSELECT "email", \* EXCLUDE \("email"\)\nFROM "users"\nLIMIT 100;$/);
 
+  const sqliteMatch = generateMatchSql({
+    path: "/tmp/chinook.sqlite",
+    format: "sqlite",
+    table: "Customer",
+    match: {
+      type: "match",
+      path: "/tmp/chinook.sqlite",
+      table: "Customer",
+      kind: "value",
+      row: 35,
+      column: "Email",
+      value: "hannah.schneider@yahoo.de",
+      spans: [{ start: 0, end: 6 }],
+    },
+  });
+  assert.ok(sqliteMatch);
+  assert.match(
+    sqliteMatch.sql,
+    /^-- SQLite database: \/tmp\/chinook\.sqlite \(ATTACH '\/tmp\/chinook\.sqlite' AS db \(TYPE sqlite, READ_ONLY\); USE db;\)\nSELECT row_number\(\) OVER \(\) - 1 AS _row, "Email", \* EXCLUDE \("Email"\)\nFROM "Customer"\nQUALIFY _row = 35;$/
+  );
+
   const meta = generateMatchSql({
     path: "/tmp/users.parquet",
     format: "parquet",

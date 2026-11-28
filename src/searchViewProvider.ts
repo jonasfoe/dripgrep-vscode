@@ -24,6 +24,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private isWebviewReady = false;
   private pendingFolder?: string;
+  private pendingWhereQuery?: { column: string; value: string };
   private readonly runner = new SearchRunner();
 
   constructor(private readonly context: vscode.ExtensionContext) {}
@@ -70,6 +71,20 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       this.pendingFolder = relative;
     }
     await this.focus();
+  }
+
+  public async focusWithWhere(column: string, value: string): Promise<void> {
+    const cleanCol = column.trim();
+    if (!cleanCol) {
+      await this.focus();
+      return;
+    }
+    if (this.isWebviewReady) {
+      this.postMessage({ type: "setWhereQuery", column: cleanCol, value });
+    } else {
+      this.pendingWhereQuery = { column: cleanCol, value };
+    }
+    await vscode.commands.executeCommand("dripgrep.searchView.focus");
   }
 
   public dispose(): void {
@@ -171,6 +186,14 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
         if (this.pendingFolder !== undefined) {
           this.postMessage({ type: "setFolder", folder: this.pendingFolder });
           this.pendingFolder = undefined;
+        }
+        if (this.pendingWhereQuery !== undefined) {
+          this.postMessage({
+            type: "setWhereQuery",
+            column: this.pendingWhereQuery.column,
+            value: this.pendingWhereQuery.value,
+          });
+          this.pendingWhereQuery = undefined;
         }
         break;
       }

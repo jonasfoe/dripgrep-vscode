@@ -24,10 +24,39 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   );
 
+  const searchWhereCmd = vscode.commands.registerCommand(
+    "dripgrep.searchWhere",
+    (
+      arg?: string | { column?: string; value?: unknown },
+      positionalValue?: unknown
+    ) => {
+      let column = "";
+      let value = "";
+      if (typeof arg === "string") {
+        column = arg;
+        value =
+          positionalValue === null || positionalValue === undefined
+            ? ""
+            : String(positionalValue);
+      } else if (arg && typeof arg === "object") {
+        column = typeof arg.column === "string" ? arg.column : "";
+        value =
+          arg.value === null || arg.value === undefined
+            ? ""
+            : String(arg.value);
+      }
+      if (!column.trim()) {
+        return provider.focus();
+      }
+      return provider.focusWithWhere(column, value);
+    }
+  );
+
   context.subscriptions.push(
     viewRegistration,
     focusCmd,
     searchInFolderCmd,
+    searchWhereCmd,
     provider
   );
 }

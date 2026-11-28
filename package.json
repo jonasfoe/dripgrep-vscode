@@ -39,7 +39,8 @@
   "activationEvents": [
     "onView:dripgrep.searchView",
     "onCommand:dripgrep.focusSearch",
-    "onCommand:dripgrep.searchInFolder"
+    "onCommand:dripgrep.searchInFolder",
+    "onCommand:dripgrep.searchWhere"
   ],
   "contributes": {
     "viewsContainers": {
@@ -68,6 +69,10 @@
       {
         "command": "dripgrep.searchInFolder",
         "title": "Search Data in Folder..."
+      },
+      {
+        "command": "dripgrep.searchWhere",
+        "title": "DripGrep: Search Column : Value"
       }
     ],
     "menus": {

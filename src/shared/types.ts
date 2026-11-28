@@ -188,6 +188,11 @@ export type HostToWebviewMessage =
       folder: string;
     }
   | {
+      type: "setWhereQuery";
+      column: string;
+      value: string;
+    }
+  | {
       type: "focusInput";
     }
   | {

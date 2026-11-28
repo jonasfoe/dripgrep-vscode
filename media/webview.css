@@ -613,6 +613,42 @@ body {
   flex-direction: column;
 }
 
+.table-group {
+  margin-top: 2px;
+}
+
+.table-header-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 18px;
+}
+
+.table-header-row:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.table-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--vscode-textLink-foreground, var(--vscode-foreground));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.table-header-row .file-actions {
+  opacity: 0;
+}
+
+.table-header-row:hover .file-actions,
+.table-header-row:focus-within .file-actions,
+.table-header-row .file-actions.pinned {
+  opacity: 1;
+}
+
 .match-item {
   display: flex;
   align-items: center;

@@ -47,7 +47,7 @@ function buildSourceClause(
       };
     case "sqlite":
       return {
-        header: `-- SQLite database: ${path} (ATTACH ${escaped} AS db (TYPE sqlite);)\n`,
+        header: `-- SQLite database: ${path} (ATTACH ${escaped} AS db (TYPE sqlite, READ_ONLY); USE db;)\n`,
         from: quoteIdent(table ?? "data"),
       };
     default:
