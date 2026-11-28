@@ -99,8 +99,8 @@ function buildSourceClause(
       return {
         header: "",
         from: table
-          ? `read_xlsx(${escaped}, sheet = ${escapeSqlString(table)})`
-          : `read_xlsx(${escaped})`,
+          ? `read_xlsx(${escaped}, sheet = ${escapeSqlString(table)}, empty_as_varchar = true)`
+          : `read_xlsx(${escaped}, empty_as_varchar = true)`,
       };
     default:
       return { header: "", from: `read_csv_auto(${escaped})` };

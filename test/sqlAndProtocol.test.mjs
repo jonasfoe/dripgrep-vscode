@@ -201,7 +201,7 @@ test("generateMatchSql uses file_row_number + EXCLUDE for Parquet and QUALIFY fo
   assert.equal(
     xlsxMatch.sql,
     `SELECT row_number() OVER () - 1 AS _row, "City", * EXCLUDE ("City")\n` +
-      `FROM read_xlsx('/tmp/chinook.xlsx', sheet = 'Customer')\n` +
+      `FROM read_xlsx('/tmp/chinook.xlsx', sheet = 'Customer', empty_as_varchar = true)\n` +
       `QUALIFY _row = 35;`
   );
 
