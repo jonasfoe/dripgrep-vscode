@@ -3,7 +3,12 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { resolveBinary } from "./binaryResolver";
 import { openDataTarget } from "./openResult";
-import { buildArgs, SearchRunner } from "./searchRunner";
+import {
+  buildArgs,
+  querySupportedFormats,
+  SearchRunner,
+} from "./searchRunner";
+import { DEFAULT_FORMAT_SPECS } from "./shared/formats";
 import { generateFileSql, generateMatchSql } from "./sqlGenerator";
 import type {
   HostToWebviewMessage,
@@ -90,6 +95,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       maxMatchesPerFile: cfg.get<number>("maxMatchesPerFile", 200),
       respectGitignore: cfg.get<boolean>("respectGitignore", false),
       noText: cfg.get<boolean>("noText", false),
+      excludeFormats: cfg.get<string[]>("excludeFormats", ["json"]),
       threads: cfg.get<number>("threads", 0),
       viewer: cfg.get<string>("viewer", "auto"),
       viewerByFormat: cfg.get<Record<string, string>>("viewerByFormat", {}),
@@ -145,11 +151,17 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
           configuredPath: cfg.binaryPath,
           extensionPath: this.context.extensionPath,
         });
+        const formats = binResult.resolved
+          ? await querySupportedFormats(binResult.resolved.command)
+          : [...DEFAULT_FORMAT_SPECS];
         this.postMessage({
           type: "init",
           defaults: {
             respectGitignore: cfg.respectGitignore,
             maxMatchesPerFile: cfg.maxMatchesPerFile,
+            noText: cfg.noText,
+            excludeFormats: cfg.excludeFormats,
+            formats,
           },
           binaryAvailable: binResult.resolved !== null,
           binaryInfo: binResult.resolved
@@ -397,7 +409,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
     const args = buildArgs(request, roots, {
       maxMatchesPerFile: cfg.maxMatchesPerFile,
       threads: cfg.threads,
-      noText: cfg.noText,
+      noText: request.noText ?? cfg.noText,
     });
 
     this.postMessage({ type: "searchStarted", searchId: request.searchId });

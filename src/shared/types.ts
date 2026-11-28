@@ -17,6 +17,15 @@ export type DataFormat =
   | "bed"
   | (string & {});
 
+export interface FormatSpec {
+  id: string;
+  label: string;
+  aliases?: string[];
+  extensions: string[];
+  hasPlainText: boolean;
+  defaultEnabled: boolean;
+}
+
 export type SearchScope = "all" | "schema" | "values";
 
 export type SearchMode = "pattern" | "where";
@@ -103,6 +112,8 @@ export interface SearchRequest {
   folderFilter: string;
   respectGitignore: boolean;
   noText?: boolean;
+  includeTypes?: string[];
+  excludeTypes?: string[];
 }
 
 export interface OpenResultPayload {
@@ -160,6 +171,9 @@ export type WebviewToHostMessage =
 export interface InitDefaults {
   respectGitignore: boolean;
   maxMatchesPerFile: number;
+  noText: boolean;
+  excludeFormats: string[];
+  formats: FormatSpec[];
 }
 
 export type HostToWebviewMessage =

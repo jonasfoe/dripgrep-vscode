@@ -1,5 +1,41 @@
-import { ChildProcess, spawn } from "child_process";
-import type { SearchEvent, SearchRequest } from "./shared/types";
+import { ChildProcess, execFile, spawn } from "child_process";
+import { promisify } from "util";
+import { DEFAULT_FORMAT_SPECS } from "./shared/formats";
+import type { FormatSpec, SearchEvent, SearchRequest } from "./shared/types";
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * Query supported formats and extensions from the resolved `dripgrep` binary
+ * (`--type-list --json`), falling back cleanly for older binaries.
+ */
+export async function querySupportedFormats(
+  command: string
+): Promise<FormatSpec[]> {
+  try {
+    const { stdout } = await execFileAsync(command, ["--type-list", "--json"], {
+      timeout: 3000,
+    });
+    const parsed: unknown = JSON.parse(stdout);
+    if (
+      Array.isArray(parsed) &&
+      parsed.length > 0 &&
+      parsed.every(
+        (item) =>
+          item &&
+          typeof item === "object" &&
+          typeof (item as FormatSpec).id === "string" &&
+          typeof (item as FormatSpec).label === "string" &&
+          Array.isArray((item as FormatSpec).extensions)
+      )
+    ) {
+      return parsed as FormatSpec[];
+    }
+  } catch {
+    // Ignore errors from older binaries without `--type-list` and use fallback.
+  }
+  return [...DEFAULT_FORMAT_SPECS];
+}
 
 export interface BuildArgsOptions {
   maxMatchesPerFile?: number;
@@ -55,6 +91,13 @@ export function buildArgs(
 
   if (request.noText ?? options.noText) {
     args.push("--no-text");
+  }
+
+  for (const t of request.includeTypes ?? []) {
+    args.push("-t", t);
+  }
+  for (const t of request.excludeTypes ?? []) {
+    args.push("-T", t);
   }
 
   if (options.threads && options.threads > 0) {

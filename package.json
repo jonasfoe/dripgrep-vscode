@@ -110,6 +110,12 @@
           "default": false,
           "description": "Skip uncompressed plain-text formats (.csv, .tsv, .jsonl, .ndjson) while still searching binary and .gz files (--no-text)."
         },
+        "dripgrep.excludeFormats": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["json"],
+          "description": "Format IDs excluded by default in the Data Search Formats ▾ popout (run `dripgrep --type-list` for IDs; plain JSON is excluded by default)."
+        },
         "dripgrep.threads": {
           "type": "number",
           "default": 0,

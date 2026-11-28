@@ -10,9 +10,14 @@ const vscodeDir = path.resolve(__dirname, "..");
 const testdataDir = path.resolve(vscodeDir, "..", "testdata");
 
 const require = createRequire(import.meta.url);
-const { buildArgs, resolveBinary, SearchRunner } = require(
-  path.join(vscodeDir, "dist", "core.cjs")
-);
+const {
+  buildArgs,
+  computeFormatFilters,
+  DEFAULT_FORMAT_SPECS,
+  querySupportedFormats,
+  resolveBinary,
+  SearchRunner,
+} = require(path.join(vscodeDir, "dist", "core.cjs"));
 
 test("buildArgs constructs expected dripgrep CLI flags and -- separator", () => {
   const args = buildArgs(
@@ -109,7 +114,7 @@ test("buildArgs constructs --where arguments for Col : Value mode", () => {
   ]);
 });
 
-test("buildArgs passes --no-text when configured", () => {
+test("buildArgs passes --no-text and format include/exclude flags", () => {
   const args = buildArgs(
     {
       searchId: 4,
@@ -120,15 +125,56 @@ test("buildArgs passes --no-text when configured", () => {
       columns: "",
       folderFilter: "",
       respectGitignore: false,
+      noText: true,
+      excludeTypes: ["csv"],
     },
-    ["/tmp/data"],
-    { noText: true }
+    ["/tmp/data"]
   );
 
-  assert.deepEqual(args, ["--json", "--no-text", "--", "berlin", "/tmp/data"]);
+  assert.deepEqual(args, [
+    "--json",
+    "--no-text",
+    "-T",
+    "csv",
+    "--",
+    "berlin",
+    "/tmp/data",
+  ]);
 });
 
-test("resolveBinary discovers sibling dripgrep/target/debug/dripgrep and explicit configured path", (t) => {
+test("computeFormatFilters computes -t/-T flags cleanly from defaults and exclusions", () => {
+  // Default exclusion ["json"] emits zero -t/-T flags (lets future formats stay enabled)
+  assert.deepEqual(computeFormatFilters(DEFAULT_FORMAT_SPECS, ["json"]), {
+    includeTypes: [],
+    excludeTypes: [],
+    noneSelected: false,
+  });
+
+  // Checking off csv while keeping json excluded uses -T csv
+  assert.deepEqual(computeFormatFilters(DEFAULT_FORMAT_SPECS, ["json", "csv"]), {
+    includeTypes: [],
+    excludeTypes: ["csv"],
+    noneSelected: false,
+  });
+
+  // Enabling off-by-default json emits explicit -t include list
+  assert.deepEqual(computeFormatFilters(DEFAULT_FORMAT_SPECS, []), {
+    includeTypes: ["parquet", "arrow_ipc", "csv", "tsv", "jsonl", "json"],
+    excludeTypes: [],
+    noneSelected: false,
+  });
+
+  // Excluding all formats reports noneSelected: true
+  assert.deepEqual(
+    computeFormatFilters(
+      DEFAULT_FORMAT_SPECS,
+      DEFAULT_FORMAT_SPECS.map((f) => f.id)
+    ),
+    { includeTypes: [], excludeTypes: [], noneSelected: true }
+  );
+});
+
+test("resolveBinary discovers sibling dripgrep/target/debug/dripgrep and explicit configured path", async (t) => {
   const res = resolveBinary({
     configuredPath: "",
     extensionPath: vscodeDir,
@@ -143,6 +189,10 @@ test("resolveBinary discovers sibling dripgrep/target/debug/dripgrep and explici
     res.resolved.source === "workspace_dev" || res.resolved.source === "bundled"
   );
   assert.ok(fs.existsSync(res.resolved.command));
+
+  const formats = await querySupportedFormats(res.resolved.command);
+  assert.ok(formats.some((f) => f.id === "parquet" && f.defaultEnabled));
+  assert.ok(formats.some((f) => f.id === "json" && !f.defaultEnabled));
 
   const explicit = resolveBinary({
     configuredPath: res.resolved.command,

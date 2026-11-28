@@ -1,5 +1,6 @@
 export { resolveBinary } from "./binaryResolver";
-export { buildArgs, SearchRunner } from "./searchRunner";
+export { buildArgs, querySupportedFormats, SearchRunner } from "./searchRunner";
+export { computeFormatFilters, DEFAULT_FORMAT_SPECS } from "./shared/formats";
 export { getFormatCapabilities } from "./capabilities";
 export {
   escapeSqlString,

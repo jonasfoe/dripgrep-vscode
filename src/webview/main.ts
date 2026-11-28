@@ -1,6 +1,8 @@
 import { getFormatCapabilities } from "../capabilities";
+import { computeFormatFilters, DEFAULT_FORMAT_SPECS } from "../shared/formats";
 import type {
   DataFormat,
+  FormatSpec,
   HostToWebviewMessage,
   MatchEvent,
   MatchSpan,
@@ -43,6 +45,10 @@ const state = {
   columns: "",
   folderFilter: "",
   respectGitignore: false,
+  noText: false,
+  formats: [...DEFAULT_FORMAT_SPECS] as FormatSpec[],
+  excludedFormats: new Set<string>(["json"]),
+  formatsPopoutOpen: false,
   filtersExpanded: false,
   warningsExpanded: false,
   openSqlPopoutFile: null as string | null,
@@ -152,6 +158,13 @@ const whereHintEl = el(
   "Typed match (numbers, bools, strings) · * glob on column"
 );
 
+const scopeRight = el("div", "scope-right");
+const formatsBtn = document.createElement("button");
+formatsBtn.type = "button";
+formatsBtn.className = "formats-btn";
+formatsBtn.textContent = "Formats ▾";
+formatsBtn.title = "Choose searchable data file formats";
+
 const cancelBtn = document.createElement("button");
 cancelBtn.type = "button";
 cancelBtn.className = "cancel-btn hidden";
@@ -160,7 +173,10 @@ cancelBtn.addEventListener("click", () => {
   cancelSearch();
 });
 
-scopeRow.append(scopeGroup, whereHintEl, cancelBtn);
+scopeRight.append(formatsBtn, cancelBtn);
+scopeRow.append(scopeGroup, whereHintEl, scopeRight);
+
+const formatsPopout = el("div", "formats-popout hidden");
 
 // Collapsible Filters section
 const filtersPanel = el("div", "filters-panel hidden");
@@ -188,7 +204,7 @@ gitignoreLabel.append(gitignoreCheckbox, document.createTextNode("Respect .gitig
 
 filtersPanel.append(columnsField, folderField, gitignoreLabel);
 
-controlsEl.append(modeRow, searchRow, scopeRow, filtersPanel);
+controlsEl.append(modeRow, searchRow, scopeRow, formatsPopout, filtersPanel);
 
 // Status & banner area
 const bannerEl = el("div", "banner hidden");
@@ -291,18 +307,41 @@ matchCaseBtn.addEventListener("click", toggleMatchCase);
 whereMatchCaseBtn.addEventListener("click", toggleMatchCase);
 
 document.addEventListener("click", (ev) => {
-  if (!state.openSqlPopoutFile) return;
   const target = ev.target as HTMLElement | null;
-  if (target?.closest(".sql-popout") || target?.closest(".sql-popout-trigger")) {
-    return;
+  if (
+    state.formatsPopoutOpen &&
+    !target?.closest(".formats-popout") &&
+    !target?.closest(".formats-btn")
+  ) {
+    closeFormatsPopout();
   }
-  closeSqlPopout();
+  if (
+    state.openSqlPopoutFile &&
+    !target?.closest(".sql-popout") &&
+    !target?.closest(".sql-popout-trigger")
+  ) {
+    closeSqlPopout();
+  }
 });
 
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && state.openSqlPopoutFile) {
-    closeSqlPopout();
+  if (ev.key === "Escape") {
+    if (state.formatsPopoutOpen) {
+      closeFormatsPopout();
+    }
+    if (state.openSqlPopoutFile) {
+      closeSqlPopout();
+    }
   }
+});
+
+formatsBtn.addEventListener("click", () => {
+  state.formatsPopoutOpen = !state.formatsPopoutOpen;
+  if (state.formatsPopoutOpen) {
+    renderFormatsPopout();
+  }
+  formatsPopout.classList.toggle("hidden", !state.formatsPopoutOpen);
+  updateFormatsButton();
 });
 
 regexBtn.addEventListener("click", () => {
@@ -381,6 +420,23 @@ function runSearch(): void {
     return;
   }
 
+  const fmtFilters = computeFormatFilters(state.formats, [
+    ...state.excludedFormats,
+  ]);
+  if (fmtFilters.noneSelected) {
+    state.searching = false;
+    vscode.postMessage({ type: "cancel", searchId });
+    renderStatus();
+    resultsEl.replaceChildren(
+      el(
+        "div",
+        "empty-hint",
+        "No formats selected — enable at least one format in Formats ▾."
+      )
+    );
+    return;
+  }
+
   state.searching = true;
   renderStatus();
 
@@ -398,6 +454,9 @@ function runSearch(): void {
       columns: state.columns,
       folderFilter: state.folderFilter,
       respectGitignore: state.respectGitignore,
+      noText: state.noText,
+      includeTypes: fmtFilters.includeTypes,
+      excludeTypes: fmtFilters.excludeTypes,
     },
   });
 }
@@ -429,9 +488,19 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
     case "init": {
       state.respectGitignore = msg.defaults.respectGitignore;
       state.maxMatchesPerFile = msg.defaults.maxMatchesPerFile;
+      state.noText = msg.defaults.noText;
+      state.formats =
+        msg.defaults.formats.length > 0
+          ? msg.defaults.formats
+          : [...DEFAULT_FORMAT_SPECS];
+      state.excludedFormats = new Set(msg.defaults.excludeFormats);
       gitignoreCheckbox.checked = msg.defaults.respectGitignore;
       state.binaryAvailable = msg.binaryAvailable;
       state.binaryInfo = msg.binaryInfo;
+      updateFormatsButton();
+      if (state.formatsPopoutOpen) {
+        renderFormatsPopout();
+      }
       renderBanner();
       break;
     }
@@ -582,6 +651,129 @@ function updateScopeButtons(): void {
   for (const [scope, btn] of scopeButtons.entries()) {
     btn.classList.toggle("active", scope === state.scope);
   }
+}
+
+function isUsingDefaultFormats(): boolean {
+  if (state.noText) return false;
+  return state.formats.every((f) =>
+    f.defaultEnabled
+      ? !state.excludedFormats.has(f.id)
+      : state.excludedFormats.has(f.id)
+  );
+}
+
+function updateFormatsButton(): void {
+  const enabledCount = state.formats.filter(
+    (f) => !state.excludedFormats.has(f.id)
+  ).length;
+  const isDefault = isUsingDefaultFormats();
+  formatsBtn.textContent = isDefault
+    ? "Formats ▾"
+    : `Formats: ${enabledCount}/${state.formats.length}${state.noText ? " · gz/bin" : ""} ▾`;
+  formatsBtn.classList.toggle("active", !isDefault || state.formatsPopoutOpen);
+  formatsBtn.setAttribute("aria-expanded", String(state.formatsPopoutOpen));
+}
+
+function closeFormatsPopout(): void {
+  if (!state.formatsPopoutOpen) return;
+  state.formatsPopoutOpen = false;
+  formatsPopout.classList.add("hidden");
+  updateFormatsButton();
+}
+
+function renderFormatsPopout(): void {
+  formatsPopout.replaceChildren();
+
+  const header = el("div", "formats-popout-header");
+  header.appendChild(el("span", "formats-popout-title", "Data formats"));
+
+  const quick = el("div", "formats-quick-actions");
+  const defaultsLink = document.createElement("button");
+  defaultsLink.type = "button";
+  defaultsLink.className = "formats-link-btn";
+  defaultsLink.textContent = "Defaults";
+  defaultsLink.addEventListener("click", () => {
+    state.excludedFormats = new Set(
+      state.formats.filter((f) => !f.defaultEnabled).map((f) => f.id)
+    );
+    state.noText = false;
+    updateFormatsButton();
+    renderFormatsPopout();
+    triggerSearchImmediate();
+  });
+
+  const allLink = document.createElement("button");
+  allLink.type = "button";
+  allLink.className = "formats-link-btn";
+  allLink.textContent = "All";
+  allLink.addEventListener("click", () => {
+    state.excludedFormats.clear();
+    state.noText = false;
+    updateFormatsButton();
+    renderFormatsPopout();
+    triggerSearchImmediate();
+  });
+
+  const noneLink = document.createElement("button");
+  noneLink.type = "button";
+  noneLink.className = "formats-link-btn";
+  noneLink.textContent = "None";
+  noneLink.addEventListener("click", () => {
+    state.excludedFormats = new Set(state.formats.map((f) => f.id));
+    updateFormatsButton();
+    renderFormatsPopout();
+    triggerSearchImmediate();
+  });
+
+  quick.append(defaultsLink, allLink, noneLink);
+  header.appendChild(quick);
+  formatsPopout.appendChild(header);
+
+  const list = el("div", "formats-list");
+  for (const spec of state.formats) {
+    const row = el("label", "checkbox-row format-opt-row");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = !state.excludedFormats.has(spec.id);
+    cb.addEventListener("change", () => {
+      if (cb.checked) {
+        state.excludedFormats.delete(spec.id);
+      } else {
+        state.excludedFormats.add(spec.id);
+      }
+      updateFormatsButton();
+      triggerSearchImmediate();
+    });
+    const labelSpan = el("span", "format-opt-label", spec.label);
+    const extsSpan = el(
+      "span",
+      "format-opt-exts",
+      spec.extensions.join(", ")
+    );
+    row.append(cb, labelSpan, extsSpan);
+    list.appendChild(row);
+  }
+  formatsPopout.appendChild(list);
+
+  const footer = el("div", "formats-popout-footer");
+  const noTextLabel = el("label", "checkbox-row format-opt-row");
+  noTextLabel.title =
+    "Skip uncompressed plain-text files (.csv, .tsv, .jsonl, .json) while keeping .gz streams and binary formats";
+  const noTextCb = document.createElement("input");
+  noTextCb.type = "checkbox";
+  noTextCb.checked = state.noText;
+  noTextCb.addEventListener("change", () => {
+    state.noText = noTextCb.checked;
+    updateFormatsButton();
+    triggerSearchImmediate();
+  });
+  noTextLabel.append(
+    noTextCb,
+    el("span", "format-opt-label", "Skip plain text (--no-text)"),
+    el("span", "format-opt-exts", "keeps .gz & binary")
+  );
+  footer.appendChild(noTextLabel);
+  formatsPopout.appendChild(footer);
 }
 
 function renderBanner(): void {
