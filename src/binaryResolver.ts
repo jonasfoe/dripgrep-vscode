@@ -47,11 +47,11 @@ export interface ResolveBinaryOptions {
 }
 
 /**
- * Resolve the `dripgrep` (or `dg`) binary in priority order:
+ * Resolve the `dripgrep` binary in priority order:
  * 1. Explicit `dripgrep.binaryPath` setting
  * 2. Bundled `<extensionPath>/bin/dripgrep(.exe)`
- * 3. Sibling Cargo dev builds (`../dripgrep/target/{release,debug}/{dripgrep,dg}`)
- * 4. `dripgrep` or `dg` on `PATH`
+ * 3. Sibling Cargo dev builds (`../dripgrep/target/{release,debug}/dripgrep`)
+ * 4. `dripgrep` on `PATH`
  */
 export function resolveBinary(options: ResolveBinaryOptions): ResolveBinaryResult {
   const platform = options.platform ?? process.platform;
@@ -69,7 +69,7 @@ export function resolveBinary(options: ResolveBinaryOptions): ResolveBinaryResul
     }
   }
 
-  const binNames = [`dripgrep${ext}`, `dg${ext}`];
+  const binNames = [`dripgrep${ext}`];
 
   for (const name of binNames) {
     const bundled = path.join(options.extensionPath, "bin", name);

@@ -41,6 +41,7 @@ export interface BuildArgsOptions {
   maxMatchesPerFile?: number;
   threads?: number;
   noText?: boolean;
+  allTypes?: boolean;
 }
 
 /**
@@ -70,6 +71,12 @@ export function buildArgs(
       args.push("--schema-only");
     } else if (request.scope === "values") {
       args.push("--values-only");
+    } else if (request.scope === "metadata") {
+      args.push("--metadata-only");
+    }
+
+    if (request.allTypes ?? options.allTypes) {
+      args.push("--all-types");
     }
   }
 
@@ -81,8 +88,9 @@ export function buildArgs(
     args.push("-c", col);
   }
 
-  if (options.maxMatchesPerFile && options.maxMatchesPerFile > 0) {
-    args.push("-m", String(Math.floor(options.maxMatchesPerFile)));
+  const maxMatches = request.maxMatchesPerFile ?? options.maxMatchesPerFile;
+  if (maxMatches && maxMatches > 0) {
+    args.push("-m", String(Math.floor(maxMatches)));
   }
 
   if (request.respectGitignore) {

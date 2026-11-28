@@ -45,7 +45,10 @@ const state = {
   columns: "",
   folderFilter: "",
   respectGitignore: false,
+  defaultRespectGitignore: false,
   noText: false,
+  allTypes: false,
+  defaultAllTypes: false,
   formats: [...DEFAULT_FORMAT_SPECS] as FormatSpec[],
   excludedFormats: new Set<string>(["json"]),
   formatsPopoutOpen: false,
@@ -54,6 +57,7 @@ const state = {
   openSqlPopoutFile: null as string | null,
   openSqlPopoutKey: null as string | null,
   maxMatchesPerFile: 200,
+  defaultMaxMatchesPerFile: 200,
   binaryAvailable: true,
   binaryInfo: "",
   files: new Map<string, FileResultGroup>(),
@@ -139,6 +143,7 @@ for (const [scope, label] of [
   ["all", "All"],
   ["schema", "Schema"],
   ["values", "Values"],
+  ["metadata", "Meta"],
 ] as const) {
   const btn = document.createElement("button");
   btn.type = "button";
@@ -198,12 +203,40 @@ folderInput.className = "filter-input";
 folderInput.placeholder = "e.g. data/ or testdata/userdata1.parquet";
 folderField.appendChild(folderInput);
 
+const maxMatchesField = el("label", "filter-field");
+maxMatchesField.appendChild(
+  el("span", "filter-label", "max matches per file (-m)")
+);
+const maxMatchesInput = document.createElement("input");
+maxMatchesInput.type = "number";
+maxMatchesInput.min = "1";
+maxMatchesInput.step = "50";
+maxMatchesInput.className = "filter-input";
+maxMatchesInput.value = String(state.maxMatchesPerFile);
+maxMatchesField.appendChild(maxMatchesInput);
+
+const allTypesLabel = el("label", "checkbox-row");
+allTypesLabel.title =
+  "Search numbers, booleans, dates, and DuckDB VARIANT values (--all-types)";
+const allTypesCheckbox = document.createElement("input");
+allTypesCheckbox.type = "checkbox";
+allTypesLabel.append(
+  allTypesCheckbox,
+  document.createTextNode("Search non-text values (numbers, bools, dates)")
+);
+
 const gitignoreLabel = el("label", "checkbox-row");
 const gitignoreCheckbox = document.createElement("input");
 gitignoreCheckbox.type = "checkbox";
 gitignoreLabel.append(gitignoreCheckbox, document.createTextNode("Respect .gitignore"));
 
-filtersPanel.append(columnsField, folderField, gitignoreLabel);
+filtersPanel.append(
+  columnsField,
+  folderField,
+  maxMatchesField,
+  allTypesLabel,
+  gitignoreLabel
+);
 
 controlsEl.append(modeRow, searchRow, scopeRow, formatsPopout, filtersPanel);
 
@@ -230,6 +263,8 @@ function setSearchMode(mode: SearchMode): void {
   whereWrap.classList.toggle("hidden", !isWhere);
   scopeGroup.classList.toggle("hidden", isWhere);
   whereHintEl.classList.toggle("hidden", !isWhere);
+  allTypesLabel.classList.toggle("hidden", isWhere);
+  updateFilterToggleIndicator();
   if (isWhere) {
     whereColInput.focus();
   } else {
@@ -360,16 +395,35 @@ filterToggleBtn.addEventListener("click", () => {
 
 columnsInput.addEventListener("input", () => {
   state.columns = columnsInput.value;
+  updateFilterToggleIndicator();
   scheduleSearch();
 });
 
 folderInput.addEventListener("input", () => {
   state.folderFilter = folderInput.value;
+  updateFilterToggleIndicator();
   scheduleSearch();
+});
+
+maxMatchesInput.addEventListener("input", () => {
+  const parsed = Number.parseInt(maxMatchesInput.value, 10);
+  state.maxMatchesPerFile =
+    Number.isFinite(parsed) && parsed > 0
+      ? parsed
+      : state.defaultMaxMatchesPerFile;
+  updateFilterToggleIndicator();
+  scheduleSearch();
+});
+
+allTypesCheckbox.addEventListener("change", () => {
+  state.allTypes = allTypesCheckbox.checked;
+  updateFilterToggleIndicator();
+  triggerSearchImmediate();
 });
 
 gitignoreCheckbox.addEventListener("change", () => {
   state.respectGitignore = gitignoreCheckbox.checked;
+  updateFilterToggleIndicator();
   triggerSearchImmediate();
 });
 
@@ -456,6 +510,8 @@ function runSearch(): void {
       folderFilter: state.folderFilter,
       respectGitignore: state.respectGitignore,
       noText: state.noText,
+      allTypes: state.allTypes,
+      maxMatchesPerFile: state.maxMatchesPerFile,
       includeTypes: fmtFilters.includeTypes,
       excludeTypes: fmtFilters.excludeTypes,
     },
@@ -489,16 +545,23 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
   switch (msg.type) {
     case "init": {
       state.respectGitignore = msg.defaults.respectGitignore;
+      state.defaultRespectGitignore = msg.defaults.respectGitignore;
       state.maxMatchesPerFile = msg.defaults.maxMatchesPerFile;
+      state.defaultMaxMatchesPerFile = msg.defaults.maxMatchesPerFile;
       state.noText = msg.defaults.noText;
+      state.allTypes = msg.defaults.allTypes;
+      state.defaultAllTypes = msg.defaults.allTypes;
       state.formats =
         msg.defaults.formats.length > 0
           ? msg.defaults.formats
           : [...DEFAULT_FORMAT_SPECS];
       state.excludedFormats = new Set(msg.defaults.excludeFormats);
       gitignoreCheckbox.checked = msg.defaults.respectGitignore;
+      maxMatchesInput.value = String(msg.defaults.maxMatchesPerFile);
+      allTypesCheckbox.checked = msg.defaults.allTypes;
       state.binaryAvailable = msg.binaryAvailable;
       state.binaryInfo = msg.binaryInfo;
+      updateFilterToggleIndicator();
       updateFormatsButton();
       if (state.formatsPopoutOpen) {
         renderFormatsPopout();
@@ -510,6 +573,7 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
     case "setFolder": {
       state.folderFilter = msg.folder;
       folderInput.value = msg.folder;
+      updateFilterToggleIndicator();
       if (!state.filtersExpanded) {
         state.filtersExpanded = true;
         filtersPanel.classList.remove("hidden");
@@ -529,6 +593,8 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
       whereWrap.classList.remove("hidden");
       scopeGroup.classList.add("hidden");
       whereHintEl.classList.remove("hidden");
+      allTypesLabel.classList.add("hidden");
+      updateFilterToggleIndicator();
       state.whereColumn = msg.column;
       state.whereValue = msg.value;
       whereColInput.value = msg.column;
@@ -665,6 +731,16 @@ function applyEvents(events: SearchEvent[]): void {
 }
 
 // --- Rendering ---
+
+function updateFilterToggleIndicator(): void {
+  const hasActive =
+    Boolean(state.columns.trim()) ||
+    Boolean(state.folderFilter.trim()) ||
+    state.respectGitignore !== state.defaultRespectGitignore ||
+    (state.mode !== "where" && state.allTypes !== state.defaultAllTypes) ||
+    state.maxMatchesPerFile !== state.defaultMaxMatchesPerFile;
+  filterToggleBtn.classList.toggle("has-active-filters", hasActive);
+}
 
 function updateScopeButtons(): void {
   for (const [scope, btn] of scopeButtons.entries()) {

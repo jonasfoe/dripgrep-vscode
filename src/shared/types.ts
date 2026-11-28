@@ -7,6 +7,7 @@ export type DataFormat =
   | "jsonl"
   | "json"
   | "sqlite"
+  | "xlsx"
   | "h5ad"
   | "zarr"
   | "vcf"
@@ -26,7 +27,7 @@ export interface FormatSpec {
   defaultEnabled: boolean;
 }
 
-export type SearchScope = "all" | "schema" | "values";
+export type SearchScope = "all" | "schema" | "values" | "metadata";
 
 export type SearchMode = "pattern" | "where";
 
@@ -112,6 +113,8 @@ export interface SearchRequest {
   folderFilter: string;
   respectGitignore: boolean;
   noText?: boolean;
+  allTypes?: boolean;
+  maxMatchesPerFile?: number;
   includeTypes?: string[];
   excludeTypes?: string[];
 }
@@ -172,6 +175,7 @@ export interface InitDefaults {
   respectGitignore: boolean;
   maxMatchesPerFile: number;
   noText: boolean;
+  allTypes: boolean;
   excludeFormats: string[];
   formats: FormatSpec[];
 }

@@ -176,6 +176,29 @@ test("generateMatchSql uses file_row_number + EXCLUDE for Parquet and QUALIFY fo
     /^-- SQLite database: \/tmp\/chinook\.sqlite \(ATTACH '\/tmp\/chinook\.sqlite' AS db \(TYPE sqlite, READ_ONLY\); USE db;\)\nSELECT row_number\(\) OVER \(\) - 1 AS _row, "Email", \* EXCLUDE \("Email"\)\nFROM "Customer"\nQUALIFY _row = 35;$/
   );
 
+  const xlsxMatch = generateMatchSql({
+    path: "/tmp/chinook.xlsx",
+    format: "xlsx",
+    table: "Customer",
+    match: {
+      type: "match",
+      path: "/tmp/chinook.xlsx",
+      table: "Customer",
+      kind: "value",
+      row: 35,
+      column: "City",
+      value: "Berlin",
+      spans: [{ start: 0, end: 6 }],
+    },
+  });
+  assert.ok(xlsxMatch);
+  assert.equal(
+    xlsxMatch.sql,
+    `SELECT row_number() OVER () - 1 AS _row, "City", * EXCLUDE ("City")\n` +
+      `FROM read_xlsx('/tmp/chinook.xlsx', sheet = 'Customer')\n` +
+      `QUALIFY _row = 35;`
+  );
+
   const meta = generateMatchSql({
     path: "/tmp/users.parquet",
     format: "parquet",

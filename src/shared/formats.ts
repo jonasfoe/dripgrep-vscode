@@ -62,6 +62,22 @@ export const DEFAULT_FORMAT_SPECS: readonly FormatSpec[] = [
     hasPlainText: false,
     defaultEnabled: true,
   },
+  {
+    id: "xlsx",
+    label: "Excel",
+    aliases: ["excel"],
+    extensions: [".xlsx"],
+    hasPlainText: false,
+    defaultEnabled: true,
+  },
+  {
+    id: "duckdb",
+    label: "DuckDB",
+    aliases: ["ddb"],
+    extensions: [".duckdb", ".ddb", ".db"],
+    hasPlainText: false,
+    defaultEnabled: true,
+  },
 ];
 
 export interface ComputedFormatFilters {

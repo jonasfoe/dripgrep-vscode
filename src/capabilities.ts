@@ -14,6 +14,7 @@ const FORMAT_CAPABILITIES: Record<string, FormatCapabilities> = {
   jsonl: { duckdbQueryable: true, label: "jsonl" },
   json: { duckdbQueryable: true, label: "json" },
   sqlite: { duckdbQueryable: true, label: "sqlite" },
+  xlsx: { duckdbQueryable: true, label: "xlsx" },
   h5ad: { duckdbQueryable: false, label: "h5ad" },
   zarr: { duckdbQueryable: false, label: "zarr" },
   vcf: { duckdbQueryable: false, label: "vcf" },

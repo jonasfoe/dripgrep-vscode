@@ -142,6 +142,36 @@ test("buildArgs passes --no-text and format include/exclude flags", () => {
   ]);
 });
 
+test("buildArgs passes --metadata-only, --all-types, and request maxMatchesPerFile", () => {
+  const args = buildArgs(
+    {
+      searchId: 5,
+      pattern: "^36$",
+      matchCase: true,
+      useRegex: true,
+      scope: "metadata",
+      columns: "",
+      folderFilter: "",
+      respectGitignore: false,
+      allTypes: true,
+      maxMatchesPerFile: 500,
+    },
+    ["/tmp/data"],
+    { maxMatchesPerFile: 200, allTypes: false }
+  );
+
+  assert.deepEqual(args, [
+    "--json",
+    "--metadata-only",
+    "--all-types",
+    "-m",
+    "500",
+    "--",
+    "^36$",
+    "/tmp/data",
+  ]);
+});
+
 test("computeFormatFilters computes -t/-T flags cleanly from defaults and exclusions", () => {
   // Default exclusion ["json"] emits zero -t/-T flags (lets future formats stay enabled)
   assert.deepEqual(computeFormatFilters(DEFAULT_FORMAT_SPECS, ["json"]), {
@@ -159,7 +189,17 @@ test("computeFormatFilters computes -t/-T flags cleanly from defaults and exclus
 
   // Enabling off-by-default json emits explicit -t include list
   assert.deepEqual(computeFormatFilters(DEFAULT_FORMAT_SPECS, []), {
-    includeTypes: ["parquet", "arrow_ipc", "csv", "tsv", "jsonl", "json", "sqlite"],
+    includeTypes: [
+      "parquet",
+      "arrow_ipc",
+      "csv",
+      "tsv",
+      "jsonl",
+      "json",
+      "sqlite",
+      "xlsx",
+      "duckdb",
+    ],
     excludeTypes: [],
     noneSelected: false,
   });
@@ -367,6 +407,55 @@ test("SearchRunner streams dripgrep --json events and supports cancellation", as
     );
   }
 
+  // Multi-sheet XLSX and DuckDB live end-to-end checks (`testdata/chinook/`)
+  const chinookXlsx = path.join(testdataDir, "chinook", "chinook.xlsx");
+  const chinookDuck = path.join(testdataDir, "chinook", "chinook.duckdb");
+  for (const [label, filePath, expectedFmt] of [
+    ["xlsx", chinookXlsx, "xlsx"],
+    ["duckdb", chinookDuck, "duckdb"],
+  ]) {
+    if (!fs.existsSync(filePath)) continue;
+    const evs = [];
+    const doneRes = await new Promise((resolve, reject) => {
+      const args = buildArgs(
+        {
+          searchId: 15,
+          mode: "where",
+          pattern: "",
+          whereColumn: "CustomerId",
+          whereValue: "36",
+          matchCase: false,
+          useRegex: true,
+          scope: "all",
+          columns: "",
+          folderFilter: "",
+          respectGitignore: false,
+        },
+        [filePath],
+        { maxMatchesPerFile: 20, threads: 1 }
+      );
+      runner.start(resolved.command, args, 15, {
+        onEvents: (_id, batch) => evs.push(...batch),
+        onDone: resolve,
+        onError: (_id, msg) => reject(new Error(`${label}: ${msg}`)),
+      });
+    });
+    assert.equal(doneRes.exitCode, 0, `${label} should exit 0`);
+    assert.ok(
+      evs.some((e) => e.type === "begin" && e.format === expectedFmt),
+      `${label} format event`
+    );
+    const ms = evs.filter((e) => e.type === "match");
+    assert.ok(
+      ms.some((m) => m.kind === "value" && m.table === "Customer" && m.row === 35),
+      `${label} Customer row 35`
+    );
+    assert.ok(
+      ms.some((m) => m.kind === "value" && m.table === "Invoice"),
+      `${label} Invoice hit`
+    );
+  }
+
   // Cancellation test: start a search and cancel immediately
   const cancelResult = await new Promise((resolve, reject) => {
     const args = buildArgs(
@@ -393,4 +482,49 @@ test("SearchRunner streams dripgrep --json events and supports cancellation", as
   });
 
   assert.equal(cancelResult.cancelled, true);
+
+  // `--all-types` live check against Chinook SQLite numeric column (skipped by default, found with allTypes: true)
+  const chinookSqlitePath = path.join(testdataDir, "chinook", "chinook.sqlite");
+  if (fs.existsSync(chinookSqlitePath)) {
+    const runNum = (allTypes) =>
+      new Promise((resolve, reject) => {
+        const evs = [];
+        const args = buildArgs(
+          {
+            searchId: allTypes ? 17 : 16,
+            pattern: "^36$",
+            matchCase: false,
+            useRegex: true,
+            scope: "values",
+            columns: "CustomerId",
+            folderFilter: "",
+            respectGitignore: false,
+            allTypes,
+          },
+          [chinookSqlitePath],
+          { maxMatchesPerFile: 20, threads: 1 }
+        );
+        runner.start(resolved.command, args, allTypes ? 17 : 16, {
+          onEvents: (_id, batch) => evs.push(...batch),
+          onDone: (res) => resolve({ res, evs }),
+          onError: (_id, msg) => reject(new Error(msg)),
+        });
+      });
+
+    const defRun = await runNum(false);
+    assert.equal(defRun.res.exitCode, 1, "numeric column skipped when allTypes is false");
+    const allRun = await runNum(true);
+    assert.equal(allRun.res.exitCode, 0, "numeric column matched when allTypes is true");
+    assert.ok(
+      allRun.evs.some(
+        (m) =>
+          m.type === "match" &&
+          m.kind === "value" &&
+          m.table === "Customer" &&
+          m.row === 35 &&
+          m.column === "CustomerId"
+      ),
+      "Customer row 35 CustomerId=36 matched under --all-types"
+    );
+  }
 });

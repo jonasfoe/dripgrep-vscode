@@ -97,7 +97,7 @@
         "dripgrep.binaryPath": {
           "type": "string",
           "default": "",
-          "description": "Optional path to the dripgrep (or dg) CLI binary. Leave empty for automatic discovery."
+          "description": "Optional path to the dripgrep CLI binary. Leave empty for automatic discovery."
         },
         "dripgrep.maxMatchesPerFile": {
           "type": "number",
@@ -114,6 +114,11 @@
           "type": "boolean",
           "default": false,
           "description": "Skip uncompressed plain-text formats (.csv, .tsv, .jsonl, .ndjson) while still searching binary and .gz files (--no-text)."
+        },
+        "dripgrep.allTypes": {
+          "type": "boolean",
+          "default": false,
+          "description": "Search non-text scalar values (numbers, booleans, dates, VARIANT) in addition to strings (--all-types)."
         },
         "dripgrep.excludeFormats": {
           "type": "array",

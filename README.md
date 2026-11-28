@@ -1,5 +1,4 @@
 <div align="center">
-  <img src="images/icon.png" alt="DripGrep logo" width="80" />
   <h1>DripGrep — Data Search (<code>dripgrep.dripgrep</code>)</h1>
   <p>
     <code>Ctrl+Shift+F</code> for your datasets, with a little extra drip — powered by the <a href="https://github.com/jonasfoe/dripgrep"><code>dripgrep</code></a> CLI (<code>dripgrep --json</code>).
@@ -15,17 +14,17 @@
 
 - Dedicated **Data Search** Activity Bar view (`Ctrl+Shift+Alt+F` / `Cmd+Shift+Alt+F`)
 - Streams `dripgrep --json` NDJSON results live with automatic cancellation on new input
-- Searches Parquet, Arrow/Feather, SQLite (`.sqlite`, `.sqlite3`, `.db`), CSV, TSV, JSONL/NDJSON, and opt-in JSON (including `.csv.gz`, `.tsv.gz`, `.jsonl.gz`, `.ndjson.gz`, `.json.gz`), inspecting schema (column & nested `field_path` names), file metadata (`[meta]`), and UTF-8 text cell values (flat and nested `Struct`/`List`/`Map`) simultaneously, with multi-table `File -> Table -> Matches` grouping, `Text / Regex` vs. split `Col : Value` (`--where`) mode tabs, `All` / `Schema` / `Values` scope pills, a dynamic **`Formats ▾`** checkbox popout (`dripgrep --type-list --json`, configurable via `dripgrep.excludeFormats` defaulting to `["json"]`, plus `--no-text`), regex (`.*`), case-sensitivity (`Aa`), column filters (`-c`), folder filters, and `.gitignore` opt-in
+- Searches Parquet, Arrow/Feather, DuckDB (`.duckdb`, `.ddb`, `.db`), SQLite (`.sqlite`, `.sqlite3`, `.db`), Excel (`.xlsx`), CSV, TSV, JSONL/NDJSON, and opt-in JSON (including `.csv.gz`, `.tsv.gz`, `.jsonl.gz`, `.ndjson.gz`, `.json.gz`), inspecting schema (column & nested `field_path` names), file metadata (`[meta]`), and UTF-8 text cell values (flat and nested `Struct`/`List`/`Map`) simultaneously, with multi-table `File -> Table -> Matches` grouping, `Text / Regex` vs. split `Col : Value` (`--where`) mode tabs, `All` / `Schema` / `Values` / `Meta` scope pills, a dynamic **`Formats ▾`** checkbox popout (`dripgrep --type-list --json`, configurable via `dripgrep.excludeFormats` defaulting to `["json"]`, plus `--no-text`), regex (`.*`), case-sensitivity (`Aa`), and a collapsible **`⋯`** filters panel (`-c` column filters, folder/path filters, `-m` max matches per file, `--all-types` non-text scalar toggle, and `.gitignore` opt-in with an active-filter indicator dot)
 - **`SQL ▾` popout & row-level SQL actions** offering both exact matched-row queries (`file_row_number` / `QUALIFY`) and uncapped full-file filter queries (pinning hit columns via `* EXCLUDE (...)`), with inline disclaimers for truncation and DuckDB RE2 regex differences and one-click **Copy SQL** or **Open in Viewer** (`file + sql`)
 - Open **`dataViewerDeepLink` v1** viewer handover ([docs/DATA_VIEWER_PROTOCOL.md](docs/DATA_VIEWER_PROTOCOL.md)): automatically discovers compatible viewers (preferring **DripView** by default, configurable via `dripgrep.viewer` and `dripgrep.viewerByFormat`), with `vscode.open` fallback for search-only formats; exposes `dripgrep.searchWhere` so compatible viewers like **DripView** can launch `Col : Value` traces directly from a table cell
 
 ## Binary Discovery
 
-The extension resolves `dripgrep` (or `dg`) in order:
+The extension resolves `dripgrep` in order:
 1. `dripgrep.binaryPath` user setting
 2. Bundled `<extensionPath>/bin/dripgrep(.exe)`
-3. Sibling Cargo dev build `../dripgrep/target/{release,debug}/{dripgrep,dg}`
-4. `dripgrep` or `dg` on `PATH`
+3. Sibling Cargo dev build `../dripgrep/target/{release,debug}/dripgrep(.exe)`
+4. `dripgrep` on `PATH`
 
 ## Development & Testing
 

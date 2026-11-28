@@ -50,6 +50,13 @@ function buildSourceClause(
         header: `-- SQLite database: ${path} (ATTACH ${escaped} AS db (TYPE sqlite, READ_ONLY); USE db;)\n`,
         from: quoteIdent(table ?? "data"),
       };
+    case "xlsx":
+      return {
+        header: "",
+        from: table
+          ? `read_xlsx(${escaped}, sheet = ${escapeSqlString(table)})`
+          : `read_xlsx(${escaped})`,
+      };
     default:
       return { header: "", from: `read_csv_auto(${escaped})` };
   }

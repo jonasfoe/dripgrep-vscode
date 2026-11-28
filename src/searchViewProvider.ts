@@ -110,6 +110,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       maxMatchesPerFile: cfg.get<number>("maxMatchesPerFile", 200),
       respectGitignore: cfg.get<boolean>("respectGitignore", false),
       noText: cfg.get<boolean>("noText", false),
+      allTypes: cfg.get<boolean>("allTypes", false),
       excludeFormats: cfg.get<string[]>("excludeFormats", ["json"]),
       threads: cfg.get<number>("threads", 0),
       viewer: cfg.get<string>("viewer", "auto"),
@@ -175,13 +176,14 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
             respectGitignore: cfg.respectGitignore,
             maxMatchesPerFile: cfg.maxMatchesPerFile,
             noText: cfg.noText,
+            allTypes: cfg.allTypes,
             excludeFormats: cfg.excludeFormats,
             formats,
           },
           binaryAvailable: binResult.resolved !== null,
           binaryInfo: binResult.resolved
             ? `${binResult.resolved.command} (${binResult.resolved.source})`
-            : "dripgrep binary not found. Set dripgrep.binaryPath or install dripgrep/dg on PATH.",
+            : "dripgrep binary not found. Set dripgrep.binaryPath or install dripgrep on PATH.",
         });
         if (this.pendingFolder !== undefined) {
           this.postMessage({ type: "setFolder", folder: this.pendingFolder });
@@ -423,16 +425,17 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
         type: "searchError",
         searchId: request.searchId,
         message:
-          "Could not locate the `dripgrep` (or `dg`) binary. Set `dripgrep.binaryPath` in Settings or add `dripgrep` to PATH.",
+          "Could not locate the `dripgrep` binary. Set `dripgrep.binaryPath` in Settings or add `dripgrep` to PATH.",
       });
       return;
     }
 
     const { roots, cwd } = this.resolveSearchRoots(request.folderFilter);
     const args = buildArgs(request, roots, {
-      maxMatchesPerFile: cfg.maxMatchesPerFile,
+      maxMatchesPerFile: request.maxMatchesPerFile ?? cfg.maxMatchesPerFile,
       threads: cfg.threads,
       noText: request.noText ?? cfg.noText,
+      allTypes: request.allTypes ?? cfg.allTypes,
     });
 
     this.postMessage({ type: "searchStarted", searchId: request.searchId });

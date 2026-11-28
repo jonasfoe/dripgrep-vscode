@@ -168,6 +168,21 @@ body {
   border-color: var(--vscode-inputOption-activeBorder);
 }
 
+.icon-btn {
+  position: relative;
+}
+
+.icon-btn.has-active-filters::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--vscode-focusBorder, var(--vscode-textLink-foreground, #007acc));
+}
+
 .scope-row {
   display: flex;
   align-items: center;
@@ -188,7 +203,7 @@ body {
   background: transparent;
   color: var(--vscode-foreground);
   font-size: 11px;
-  padding: 2px 8px;
+  padding: 2px 6px;
   cursor: pointer;
   opacity: 0.8;
 }
