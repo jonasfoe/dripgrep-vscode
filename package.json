@@ -105,6 +105,11 @@
           "default": false,
           "description": "Respect .gitignore and .ignore rules when searching (disabled by default so gitignored datasets are searchable)."
         },
+        "dripgrep.noText": {
+          "type": "boolean",
+          "default": false,
+          "description": "Skip uncompressed plain-text formats (.csv, .tsv, .jsonl, .ndjson) while still searching binary and .gz files (--no-text)."
+        },
         "dripgrep.threads": {
           "type": "number",
           "default": 0,

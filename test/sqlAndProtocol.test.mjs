@@ -72,6 +72,72 @@ test("generateMatchSql uses file_row_number + EXCLUDE for Parquet and QUALIFY fo
       `QUALIFY _row = 7;`
   );
 
+  const csvGz = generateMatchSql({
+    path: "/tmp/penguins.csv.gz",
+    format: "csv",
+    match: {
+      type: "match",
+      path: "/tmp/penguins.csv.gz",
+      table: null,
+      kind: "value",
+      row: 1,
+      column: "species",
+      value: "Gentoo",
+      spans: [{ start: 0, end: 6 }],
+    },
+  });
+  assert.ok(csvGz);
+  assert.equal(
+    csvGz.sql,
+    `SELECT row_number() OVER () - 1 AS _row, "species", * EXCLUDE ("species")\n` +
+      `FROM read_csv_auto('/tmp/penguins.csv.gz')\n` +
+      `QUALIFY _row = 1;`
+  );
+
+  const tsvGz = generateMatchSql({
+    path: "/tmp/events.tsv.gz",
+    format: "tsv",
+    match: {
+      type: "match",
+      path: "/tmp/events.tsv.gz",
+      table: null,
+      kind: "value",
+      row: 0,
+      column: "status",
+      value: "ok",
+      spans: [{ start: 0, end: 2 }],
+    },
+  });
+  assert.ok(tsvGz);
+  assert.equal(
+    tsvGz.sql,
+    `SELECT row_number() OVER () - 1 AS _row, "status", * EXCLUDE ("status")\n` +
+      `FROM read_csv_auto('/tmp/events.tsv.gz', delim = '\\t')\n` +
+      `QUALIFY _row = 0;`
+  );
+
+  const jsonlGz = generateMatchSql({
+    path: "/tmp/records.jsonl.gz",
+    format: "jsonl",
+    match: {
+      type: "match",
+      path: "/tmp/records.jsonl.gz",
+      table: null,
+      kind: "value",
+      row: 3,
+      column: "city",
+      value: "Berlin",
+      spans: [{ start: 0, end: 6 }],
+    },
+  });
+  assert.ok(jsonlGz);
+  assert.equal(
+    jsonlGz.sql,
+    `SELECT row_number() OVER () - 1 AS _row, "city", * EXCLUDE ("city")\n` +
+      `FROM read_json_auto('/tmp/records.jsonl.gz')\n` +
+      `QUALIFY _row = 3;`
+  );
+
   const schemaMatch = generateMatchSql({
     path: "/tmp/sample.duckdb",
     format: "duckdb",

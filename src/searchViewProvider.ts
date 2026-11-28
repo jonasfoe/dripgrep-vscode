@@ -89,6 +89,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       binaryPath: cfg.get<string>("binaryPath", ""),
       maxMatchesPerFile: cfg.get<number>("maxMatchesPerFile", 200),
       respectGitignore: cfg.get<boolean>("respectGitignore", false),
+      noText: cfg.get<boolean>("noText", false),
       threads: cfg.get<number>("threads", 0),
       viewer: cfg.get<string>("viewer", "auto"),
       viewerByFormat: cfg.get<Record<string, string>>("viewerByFormat", {}),
@@ -396,6 +397,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
     const args = buildArgs(request, roots, {
       maxMatchesPerFile: cfg.maxMatchesPerFile,
       threads: cfg.threads,
+      noText: cfg.noText,
     });
 
     this.postMessage({ type: "searchStarted", searchId: request.searchId });

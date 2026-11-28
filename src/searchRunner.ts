@@ -4,6 +4,7 @@ import type { SearchEvent, SearchRequest } from "./shared/types";
 export interface BuildArgsOptions {
   maxMatchesPerFile?: number;
   threads?: number;
+  noText?: boolean;
 }
 
 /**
@@ -50,6 +51,10 @@ export function buildArgs(
 
   if (request.respectGitignore) {
     args.push("--respect-gitignore");
+  }
+
+  if (request.noText ?? options.noText) {
+    args.push("--no-text");
   }
 
   if (options.threads && options.threads > 0) {

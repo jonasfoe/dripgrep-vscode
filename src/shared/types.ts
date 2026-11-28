@@ -102,6 +102,7 @@ export interface SearchRequest {
   columns: string;
   folderFilter: string;
   respectGitignore: boolean;
+  noText?: boolean;
 }
 
 export interface OpenResultPayload {

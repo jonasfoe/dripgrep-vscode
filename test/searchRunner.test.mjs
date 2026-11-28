@@ -109,6 +109,25 @@ test("buildArgs constructs --where arguments for Col : Value mode", () => {
   ]);
 });
 
+test("buildArgs passes --no-text when configured", () => {
+  const args = buildArgs(
+    {
+      searchId: 4,
+      pattern: "berlin",
+      matchCase: true,
+      useRegex: true,
+      scope: "all",
+      columns: "",
+      folderFilter: "",
+      respectGitignore: false,
+    },
+    ["/tmp/data"],
+    { noText: true }
+  );
+
+  assert.deepEqual(args, ["--json", "--no-text", "--", "berlin", "/tmp/data"]);
+});
+
 test("resolveBinary discovers sibling dripgrep/target/debug/dripgrep and explicit configured path", (t) => {
   const res = resolveBinary({
     configuredPath: "",
