@@ -256,7 +256,8 @@ export function generateFileSql(opts: {
     (a, b) => a - b
   );
 
-  // Schema-only file hit: preview with matched columns pinned first.
+  // Schema-only file hit: emit plain SELECT * on empty-query browse,
+  // or pin matched columns first when filtering by pattern/column.
   if (uniqueRows.length === 0) {
     if (hitColumns.length === 0) {
       return null;
@@ -267,7 +268,9 @@ export function generateFileSql(opts: {
       effectiveTable,
       false
     );
-    const selectList = buildPinnedSelect(hitColumns);
+    const isUnfilteredBrowse =
+      (opts.searchMode ?? "pattern") !== "where" && !opts.pattern.trim();
+    const selectList = isUnfilteredBrowse ? "*" : buildPinnedSelect(hitColumns);
     return {
       sql: `${header}SELECT ${selectList}\nFROM ${from}\nLIMIT 100;`,
       approximate: false,

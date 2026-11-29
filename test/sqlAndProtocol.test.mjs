@@ -540,3 +540,73 @@ test("discoverSearchSources discovers dataSearchSource v1 providers and generate
   assert.ok(mysqlFileSql);
   assert.match(mysqlFileSql.sql, /WHERE CAST\("Country" AS VARCHAR\) ILIKE 'Ger%' ESCAPE '\\'/);
 });
+
+test("generateFileSql emits plain SELECT * for empty-pattern schema browse and pins matched columns otherwise", () => {
+  const schemaMatches = [
+    {
+      type: "match",
+      path: "dripdb://mysql/chinook-1",
+      table: "Employee",
+      kind: "schema",
+      column: "EmployeeId",
+      data_type: "INT",
+      spans: [],
+    },
+    {
+      type: "match",
+      path: "dripdb://mysql/chinook-1",
+      table: "Employee",
+      kind: "schema",
+      column: "FirstName",
+      data_type: "VARCHAR",
+      spans: [],
+    },
+    {
+      type: "match",
+      path: "dripdb://mysql/chinook-1",
+      table: "Employee",
+      kind: "schema",
+      column: "LastName",
+      data_type: "VARCHAR",
+      spans: [],
+    },
+  ];
+
+  const browseSql = generateFileSql({
+    path: "dripdb://mysql/chinook-1",
+    format: "mysql",
+    table: "Employee",
+    matches: schemaMatches,
+    truncated: false,
+    pattern: "",
+    useRegex: false,
+    matchCase: false,
+  });
+  assert.ok(browseSql);
+  assert.equal(
+    browseSql.sql,
+    `-- MySQL connection: dripdb://mysql/chinook-1\n` +
+      `SELECT *\n` +
+      `FROM "Employee"\n` +
+      `LIMIT 100;`
+  );
+
+  const filteredSchemaSql = generateFileSql({
+    path: "dripdb://mysql/chinook-1",
+    format: "mysql",
+    table: "Employee",
+    matches: schemaMatches.slice(1),
+    truncated: false,
+    pattern: "Name",
+    useRegex: false,
+    matchCase: false,
+  });
+  assert.ok(filteredSchemaSql);
+  assert.equal(
+    filteredSchemaSql.sql,
+    `-- MySQL connection: dripdb://mysql/chinook-1\n` +
+      `SELECT "FirstName", "LastName", * EXCLUDE ("FirstName", "LastName")\n` +
+      `FROM "Employee"\n` +
+      `LIMIT 100;`
+  );
+});

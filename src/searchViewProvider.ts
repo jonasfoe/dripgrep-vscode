@@ -439,6 +439,26 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
         const effectiveTable =
           valueMatches[0]?.table ?? schemaMatches[0]?.table ?? msg.table ?? undefined;
 
+        const isEmptySchemaBrowse =
+          rows.length === 0 &&
+          (msg.searchMode ?? "pattern") !== "where" &&
+          !msg.pattern.trim();
+
+        if (isEmptySchemaBrowse) {
+          const dataTarget: DataTargetV1 = {
+            version: 1,
+            kind: "schema",
+            table: effectiveTable,
+          };
+          await openDataTarget(
+            msg.path,
+            msg.format,
+            dataTarget,
+            this.getViewerPreferences()
+          );
+          break;
+        }
+
         const sqlMode = msg.sqlMode ?? "exact";
         const sqlRes = generateFileSql({
           path: msg.path,
