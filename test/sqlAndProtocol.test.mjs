@@ -24,7 +24,9 @@ test("getFormatCapabilities separates DuckDB-queryable and search-only formats",
   assert.equal(getFormatCapabilities("parquet").duckdbQueryable, true);
   assert.equal(getFormatCapabilities("duckdb").duckdbQueryable, true);
   assert.equal(getFormatCapabilities("mysql").duckdbQueryable, true);
+  assert.equal(getFormatCapabilities("postgres").duckdbQueryable, true);
   assert.equal(isRemoteDbFormat("mysql"), true);
+  assert.equal(isRemoteDbFormat("postgres"), true);
   assert.equal(isRemoteDbFormat("sqlite"), false);
   assert.equal(getFormatCapabilities("arrow_ipc").label, "arrow");
   assert.equal(getFormatCapabilities("h5ad").duckdbQueryable, false);
@@ -539,6 +541,31 @@ test("discoverSearchSources discovers dataSearchSource v1 providers and generate
   });
   assert.ok(mysqlFileSql);
   assert.match(mysqlFileSql.sql, /WHERE CAST\("Country" AS VARCHAR\) ILIKE 'Ger%' ESCAPE '\\'/);
+
+  const pgMatchSql = generateMatchSql({
+    path: "dripdb://postgres/pg-1",
+    format: "postgres",
+    table: "analytics.events",
+    match: {
+      type: "match",
+      path: "dripdb://postgres/pg-1",
+      table: "analytics.events",
+      kind: "value",
+      row: 0,
+      column: "CustomerId",
+      value: "36",
+      spans: [{ start: 0, end: 2 }],
+    },
+  });
+  assert.ok(pgMatchSql);
+  assert.equal(
+    pgMatchSql.sql,
+    `-- Postgres connection: dripdb://postgres/pg-1\n` +
+      `SELECT "CustomerId", * EXCLUDE ("CustomerId")\n` +
+      `FROM "analytics"."events"\n` +
+      `WHERE "CustomerId" = 36\n` +
+      `LIMIT 200;`
+  );
 });
 
 test("generateFileSql emits plain SELECT * for empty-pattern schema browse and pins matched columns otherwise", () => {

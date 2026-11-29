@@ -14,6 +14,7 @@
     <img src="https://img.shields.io/badge/JSONL_%2F_JSON-334155?style=flat-square" alt="JSONL / JSON" />
     <img src="https://img.shields.io/badge/.gz_Streams-64748B?style=flat-square" alt="Gzip Streams" />
     <img src="https://img.shields.io/badge/MySQL_(DripDB)-4479A1?style=flat-square" alt="MySQL via DripDB" />
+    <img src="https://img.shields.io/badge/PostgreSQL_(DripDB)-4169E1?style=flat-square" alt="PostgreSQL via DripDB" />
     <a href="#features">
       <img src="https://img.shields.io/badge/%2B_more…-06B6D4?style=flat-square" alt="and many more" />
     </a>
@@ -78,6 +79,6 @@ If you prefer software developed strictly without AI assistance, this probably i
 
 - **[ripgrep](https://github.com/BurntSushi/ripgrep)** (Andrew Gallant / BurntSushi) — Search UX and CLI inspiration.
 - **[dripgrep](https://github.com/jonasfoe/dripgrep)** — Native Rust search engine powering this extension (built on Apache Arrow®, Apache Parquet®, DuckDB, SQLite, and `calamine`).
-- **[DripView](https://github.com/jonasfoe/dripview)** & **[DripDB](https://github.com/jonasfoe/dripgrep-vscode-db)** — Companion data viewer and MySQL connection provider.
+- **[DripView](https://github.com/jonasfoe/dripview)** & **[DripDB](https://github.com/jonasfoe/dripgrep-vscode-db)** — Companion data viewer and MySQL / PostgreSQL connection provider.
 
 MIT — see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

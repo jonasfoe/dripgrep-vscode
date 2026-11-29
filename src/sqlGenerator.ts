@@ -20,6 +20,20 @@ export function isRemoteDbFormat(format: DataFormat): boolean {
   return format === "mysql" || format === "postgres";
 }
 
+function quoteQualifiedTable(
+  table: string | null | undefined,
+  format: DataFormat
+): string {
+  const name = table ?? "data";
+  if ((format === "postgres" || format === "duckdb") && name.includes(".")) {
+    const parts = name.split(".").filter(Boolean);
+    if (parts.length > 1) {
+      return parts.map(quoteIdent).join(".");
+    }
+  }
+  return quoteIdent(name);
+}
+
 function buildTypedEqPredicate(
   col: string,
   rawVal: string,
@@ -93,7 +107,7 @@ function buildSourceClause(
     case "postgres":
       return {
         header: `-- Postgres connection: ${path}\n`,
-        from: quoteIdent(table ?? "data"),
+        from: quoteQualifiedTable(table, "postgres"),
       };
     case "xlsx":
       return {

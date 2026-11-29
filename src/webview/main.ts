@@ -1016,7 +1016,7 @@ function renderFormatsPopout(): void {
         el(
           "div",
           "formats-db-note",
-          "No saved connections yet. Click + Add to connect MySQL."
+          "No saved connections yet. Click + Add to connect MySQL or Postgres."
         )
       );
     } else {
@@ -1086,7 +1086,7 @@ function renderFormatsPopout(): void {
     installBtn.type = "button";
     installBtn.className = "formats-install-btn";
     installBtn.append(
-      el("span", "format-opt-label", "+ Connect MySQL…"),
+      el("span", "format-opt-label", "+ Connect MySQL / Postgres…"),
       el("span", "format-opt-exts", "Install DripDB extension")
     );
     installBtn.addEventListener("click", () => {

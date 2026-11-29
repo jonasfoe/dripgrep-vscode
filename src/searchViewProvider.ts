@@ -589,7 +589,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       );
     } catch {
       void vscode.window.showInformationMessage(
-        "Install DripDB (dripgrep.dripdb) to manage MySQL connections for DripGrep and DripView."
+        "Install DripDB (dripgrep.dripdb) to manage MySQL and PostgreSQL connections for DripGrep and DripView."
       );
     }
   }
