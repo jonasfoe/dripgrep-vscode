@@ -36,20 +36,13 @@
 
 ## Features
 
+- **Zero-setup native engine** — Marketplace and Open VSX packages bundle the native `dripgrep` binary for your OS/architecture automatically (no Rust toolchain required)
 - Dedicated **Data Search** Activity Bar view (`Ctrl+Shift+Alt+F` / `Cmd+Shift+Alt+F`)
 - Streams `dripgrep --json` NDJSON results live with automatic cancellation on new input
 - Searches Parquet, Arrow/Feather, DuckDB (`.duckdb`, `.ddb`, `.db`), SQLite (`.sqlite`, `.sqlite3`, `.db`), Excel (`.xlsx`), CSV, TSV, JSONL/NDJSON, and opt-in JSON (including `.csv.gz`, `.tsv.gz`, `.jsonl.gz`, `.ndjson.gz`, `.json.gz`), inspecting schema (column & nested `field_path` names), file metadata (`[meta]`), and UTF-8 text cell values (flat and nested `Struct`/`List`/`Map`) simultaneously, with multi-table `File -> Table -> Matches` grouping (collapsible sources and tables with one-level `−` / `+` fold buttons), `Text / Regex` vs. split `Col : Value` (`--where`) mode tabs, `All` / `Schema` (supports empty / `.` browse-all) / `Values` / `Meta` scope pills, a dynamic **`Formats ▾`** checkbox popout (`dripgrep --type-list --json`, configurable via `dripgrep.excludeFormats` defaulting to `["json"]`, plus `--no-text`), regex (`.*`), case-sensitivity (`Aa`), and a collapsible **`⋯`** filters panel (`-c` column filters, folder/path filters, `-m` max matches per file, `--all-types` non-text scalar toggle, and `.gitignore` opt-in with an active-filter indicator dot)
 - **Optional live database search (`dataSearchSource` v1)** — Automatically discovers companion database providers such as **DripDB** (`dripgrep.dripdb`) in the **`Formats ▾`** popout (with per-connection toggles, `+ Add` / `Manage`, `↗` open-in-DripView, cached schema search in `Text / Regex` mode, and Enter-triggered parameterized `Col : Value` row queries)
 - **`SQL ▾` popout & row-level SQL actions** offering both exact matched-row queries (`file_row_number` / `QUALIFY`, or typed `WHERE` filters for MySQL/Postgres) and uncapped full-file filter queries (pinning hit columns via `* EXCLUDE (...)`), with inline disclaimers for truncation and DuckDB RE2 regex differences and one-click **Copy SQL** or **Open in Viewer** (`file + sql`)
 - Open **`dataViewerDeepLink` v1** viewer handover ([docs/DATA_VIEWER_PROTOCOL.md](docs/DATA_VIEWER_PROTOCOL.md)): automatically discovers compatible viewers (preferring **DripView** by default, configurable via `dripgrep.viewer` and `dripgrep.viewerByFormat`), with `vscode.open` fallback for search-only formats; exposes `dripgrep.searchWhere` so compatible viewers like **DripView** can launch `Col : Value` traces directly from a table cell
-
-## Binary Discovery
-
-The extension resolves `dripgrep` in order:
-1. `dripgrep.binaryPath` user setting
-2. Bundled `<extensionPath>/bin/dripgrep(.exe)`
-3. Sibling Cargo dev build `../dripgrep/target/{release,debug}/dripgrep(.exe)`
-4. `dripgrep` on `PATH`
 
 ## Development & Testing
 
@@ -59,6 +52,8 @@ npm run typecheck
 npm run build
 npm test
 ```
+
+> **Note:** For local development or unsupported architectures, `dripgrep.binaryPath` (or a sibling `../dripgrep/target/{release,debug}/dripgrep` build / `PATH` binary) can override the bundled executable.
 
 ## AI-Native Development
 
