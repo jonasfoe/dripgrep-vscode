@@ -16,7 +16,7 @@ If you prefer software developed strictly without AI assistance, this probably i
 
 ## Local Development
 
-**Prerequisites:** Node.js 20+ (tested on Node 22 LTS), npm, and a local `dripgrep` (`dg`) binary
+**Prerequisites:** Node.js 20+ (tested on Node 22 LTS), npm, and a local `dripgrep` binary
 
 ```bash
 npm install

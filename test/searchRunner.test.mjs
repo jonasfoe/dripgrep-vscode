@@ -599,3 +599,74 @@ test("collapseOneLayer and expandOneLayer step cleanly across File -> Table -> M
   assert.equal(expandOneLayer(flatOnly), "sources");
   assert.equal(flatOnly[0].collapsed, false);
 });
+
+test("SearchRunner streams chunked NDJSON, captures stderr errors, and cancels via mock CLI", async () => {
+  const runner = new SearchRunner();
+
+  // 1. Chunk-split NDJSON lines + trailing EOF line without newline + non-JSON noise
+  const streamScript = [
+    'const ev1 = JSON.stringify({ type: "begin", path: "/tmp/a.parquet", format: "parquet" });',
+    'const ev2 = JSON.stringify({ type: "match", path: "/tmp/a.parquet", table: null, kind: "value", row: 0, column: "city", value: "Berlin", spans: [{ start: 0, end: 6 }] });',
+    'const ev3 = JSON.stringify({ type: "end", path: "/tmp/a.parquet", stats: { schema_matches: 0, value_matches: 1, metadata_matches: 0, rows_scanned: 1, columns_scanned: 1 } });',
+    'process.stdout.write(ev1.slice(0, 12));',
+    'setTimeout(() => {',
+    '  process.stdout.write(ev1.slice(12) + "\\nnot-json-noise\\n" + ev2 + "\\n" + ev3);',
+    '}, 15);',
+  ].join("\n");
+
+  const streamedEvents = [];
+  const streamDone = await new Promise((resolve, reject) => {
+    runner.start(process.execPath, ["-e", streamScript], 101, {
+      onEvents(id, batch) {
+        assert.equal(id, 101);
+        streamedEvents.push(...batch);
+      },
+      onDone: resolve,
+      onError: (_id, err) => reject(new Error(err)),
+    });
+  });
+
+  assert.equal(streamDone.cancelled, false);
+  assert.equal(streamDone.exitCode, 0);
+  assert.deepEqual(
+    streamedEvents.map((e) => e.type),
+    ["begin", "match", "end"]
+  );
+  assert.equal(streamedEvents[1].value, "Berlin");
+
+  // 2. Non-zero exit + stderr capture
+  const errDone = await new Promise((resolve, reject) => {
+    runner.start(
+      process.execPath,
+      ["-e", 'process.stderr.write("bad regex\\n"); process.exit(2);'],
+      102,
+      {
+        onEvents() {},
+        onDone: resolve,
+        onError: (_id, err) => reject(new Error(err)),
+      }
+    );
+  });
+
+  assert.equal(errDone.cancelled, false);
+  assert.equal(errDone.exitCode, 2);
+  assert.equal(errDone.stderr, "bad regex");
+
+  // 3. Cancellation terminates long-running child promptly
+  const cancelDone = await new Promise((resolve, reject) => {
+    runner.start(
+      process.execPath,
+      ["-e", "setInterval(() => {}, 1000);"],
+      103,
+      {
+        onEvents() {},
+        onDone: resolve,
+        onError: (_id, err) => reject(new Error(err)),
+      }
+    );
+    setTimeout(() => runner.cancel(), 30);
+  });
+
+  assert.equal(cancelDone.cancelled, true);
+  runner.dispose();
+});

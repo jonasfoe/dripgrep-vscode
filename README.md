@@ -1,14 +1,38 @@
 <div align="center">
+  <img src="https://raw.githubusercontent.com/jonasfoe/dripgrep-vscode/main/images/icon.png" alt="DripGrep logo" width="80" />
   <h1>DripGrep — Data Search (<code>dripgrep.dripgrep</code>)</h1>
   <p>
     <code>Ctrl+Shift+F</code> for your datasets, with a little extra drip — powered by the <a href="https://github.com/jonasfoe/dripgrep"><code>dripgrep</code></a> CLI (<code>dripgrep --json</code>).
   </p>
   <p>
+    <img src="https://img.shields.io/badge/Parquet-50ABF1?style=flat-square" alt="Apache Parquet" />
+    <img src="https://img.shields.io/badge/Arrow_%2F_Feather-1E293B?style=flat-square" alt="Apache Arrow / Feather" />
+    <img src="https://img.shields.io/badge/DuckDB-FFF000?style=flat-square" alt="DuckDB" />
+    <img src="https://img.shields.io/badge/SQLite-003B57?style=flat-square" alt="SQLite" />
+    <img src="https://img.shields.io/badge/Excel_(.xlsx)-217346?style=flat-square" alt="Excel (.xlsx)" />
+    <img src="https://img.shields.io/badge/CSV_%2F_TSV-475569?style=flat-square" alt="CSV / TSV" />
+    <img src="https://img.shields.io/badge/JSONL_%2F_JSON-334155?style=flat-square" alt="JSONL / JSON" />
+    <img src="https://img.shields.io/badge/.gz_Streams-64748B?style=flat-square" alt="Gzip Streams" />
+    <img src="https://img.shields.io/badge/MySQL_(DripDB)-4479A1?style=flat-square" alt="MySQL via DripDB" />
+    <a href="#features">
+      <img src="https://img.shields.io/badge/%2B_more…-06B6D4?style=flat-square" alt="and many more" />
+    </a>
+  </p>
+  <p>
     <a href="#ai-native-development">
       <img src="https://img.shields.io/badge/development-AI--native-06B6D4?style=flat-square" alt="AI-Native Development" />
     </a>
+    <a href="LICENSE">
+      <img src="https://img.shields.io/badge/license-MIT-0F172A?style=flat-square" alt="MIT License" />
+    </a>
   </p>
 </div>
+
+<p align="center">
+  <img src="images/screenshot-search.png" alt="DripGrep Data Search in VSCodium (placeholder 1280x720)" width="860" />
+  <br />
+  <sub><em>Placeholder (1280×720, 16:9) — Full VSCodium window with Data Search highlighted and companion DripView pane dimmed. All-in-one demo video coming before release.</em></sub>
+</p>
 
 ## Features
 
@@ -43,3 +67,11 @@ This project is built using an **AI-native workflow**: AI coding agents write a 
 **Contributions:** AI-assisted PRs and issues are explicitly welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)). The bar is the same regardless of how the code was written: keep changes focused, make sure tests and checks pass, and be able to explain and stand behind what you submit.
 
 If you prefer software developed strictly without AI assistance, this probably isn't the project for you — no hard feelings.
+
+## Acknowledgments & Licenses
+
+- **[ripgrep](https://github.com/BurntSushi/ripgrep)** (Andrew Gallant / BurntSushi) — Search UX and CLI inspiration.
+- **[dripgrep](https://github.com/jonasfoe/dripgrep)** — Native Rust search engine powering this extension (built on Apache Arrow®, Apache Parquet®, DuckDB, SQLite, and `calamine`).
+- **[DripView](https://github.com/jonasfoe/dripview)** & **[DripDB](https://github.com/jonasfoe/dripgrep-vscode-db)** — Companion data viewer and MySQL connection provider.
+
+MIT — see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
