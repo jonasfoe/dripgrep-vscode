@@ -5,8 +5,11 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
+      # TEMPORARY pre-release convenience: defaults to "main" before dripgrep v0.1.0 is tagged.
+      # Tagged releases (`push.tags: ["v*"]`) ALWAYS pin to `env.DRIPGREP_REF`.
+      # Once dripgrep v0.1.0 is tagged, set `default: ""` so manual runs also default to `DRIPGREP_REF`.
       dripgrep_ref:
-        description: "Git ref of jonasfoe/dripgrep to bundle on manual dispatch (tag builds always use DRIPGREP_REF)"
+        description: "Git ref of jonasfoe/dripgrep for manual test runs (temporary pre-release default: main; v* tags always pin to DRIPGREP_REF)"
         required: false
         type: string
         default: "main"
