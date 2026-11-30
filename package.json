@@ -6,6 +6,10 @@
   "publisher": "dripgrep",
   "license": "MIT",
   "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#0F172A",
+    "theme": "dark"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/jonasfoe/dripgrep-vscode"
@@ -25,10 +29,17 @@
     "parquet",
     "arrow",
     "feather",
+    "duckdb",
+    "sqlite",
+    "xlsx",
+    "excel",
+    "mysql",
+    "postgresql",
     "data search",
     "ripgrep",
     "dripgrep",
     "dripview",
+    "dripdb",
     "analytics",
     "data science"
   ],
