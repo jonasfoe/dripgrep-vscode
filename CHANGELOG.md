@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **PostgreSQL database search UI & SQL:** Updated `Formats ▾` Databases copy (`MySQL / Postgres`) and added schema-qualified `FROM "schema"."table"` quoting for `postgres` matches in `sqlGenerator.ts`.
+- **Column schema search command (`dripgrep.searchSchema`):** Switches Data Search to `Schema` scope with literal matching for quick column trace-back from **DripView**.
 
 ## [0.1.0] - 2026-11-29
 

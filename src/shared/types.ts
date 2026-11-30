@@ -223,6 +223,10 @@ export type HostToWebviewMessage =
       value: string;
     }
   | {
+      type: "setSchemaQuery";
+      pattern: string;
+    }
+  | {
       type: "focusInput";
     }
   | {

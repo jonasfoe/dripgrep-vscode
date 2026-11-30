@@ -52,11 +52,32 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   );
 
+  const searchSchemaCmd = vscode.commands.registerCommand(
+    "dripgrep.searchSchema",
+    (arg?: string | { pattern?: string; column?: string }) => {
+      let pattern = "";
+      if (typeof arg === "string") {
+        pattern = arg;
+      } else if (arg && typeof arg === "object") {
+        if (typeof arg.pattern === "string") {
+          pattern = arg.pattern;
+        } else if (typeof arg.column === "string") {
+          pattern = arg.column;
+        }
+      }
+      if (!pattern.trim()) {
+        return provider.focus();
+      }
+      return provider.focusWithSchema(pattern);
+    }
+  );
+
   context.subscriptions.push(
     viewRegistration,
     focusCmd,
     searchInFolderCmd,
     searchWhereCmd,
+    searchSchemaCmd,
     provider
   );
 }

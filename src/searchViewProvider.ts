@@ -33,6 +33,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
   private isWebviewReady = false;
   private pendingFolder?: string;
   private pendingWhereQuery?: { column: string; value: string };
+  private pendingSchemaQuery?: { pattern: string };
   private readonly runner = new SearchRunner();
   private activeDbCancel: vscode.CancellationTokenSource | null = null;
   private activeSearchId = 0;
@@ -98,10 +99,26 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       await this.focus();
       return;
     }
+    this.pendingSchemaQuery = undefined;
     if (this.isWebviewReady) {
       this.postMessage({ type: "setWhereQuery", column: cleanCol, value });
     } else {
       this.pendingWhereQuery = { column: cleanCol, value };
+    }
+    await vscode.commands.executeCommand("dripgrep.searchView.focus");
+  }
+
+  public async focusWithSchema(pattern: string): Promise<void> {
+    const cleanPattern = pattern.trim();
+    if (!cleanPattern) {
+      await this.focus();
+      return;
+    }
+    this.pendingWhereQuery = undefined;
+    if (this.isWebviewReady) {
+      this.postMessage({ type: "setSchemaQuery", pattern: cleanPattern });
+    } else {
+      this.pendingSchemaQuery = { pattern: cleanPattern };
     }
     await vscode.commands.executeCommand("dripgrep.searchView.focus");
   }
@@ -301,6 +318,13 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
             value: this.pendingWhereQuery.value,
           });
           this.pendingWhereQuery = undefined;
+        }
+        if (this.pendingSchemaQuery !== undefined) {
+          this.postMessage({
+            type: "setSchemaQuery",
+            pattern: this.pendingSchemaQuery.pattern,
+          });
+          this.pendingSchemaQuery = undefined;
         }
         break;
       }

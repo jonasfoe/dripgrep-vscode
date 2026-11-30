@@ -685,6 +685,28 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
       break;
     }
 
+    case "setSchemaQuery": {
+      state.mode = "pattern";
+      patternModeBtn.classList.add("active");
+      whereModeBtn.classList.remove("active");
+      inputWrap.classList.remove("hidden");
+      whereWrap.classList.add("hidden");
+      scopeGroup.classList.remove("hidden");
+      whereHintEl.classList.add("hidden");
+      allTypesLabel.classList.remove("hidden");
+      state.scope = "schema";
+      updateScopeButtons();
+      state.useRegex = false;
+      regexBtn.classList.toggle("active", false);
+      regexBtn.setAttribute("aria-pressed", "false");
+      state.pattern = msg.pattern;
+      searchInput.value = msg.pattern;
+      updateFilterToggleIndicator();
+      searchInput.focus();
+      triggerSearchImmediate();
+      break;
+    }
+
     case "focusInput": {
       if (state.mode === "where") {
         whereColInput.focus();

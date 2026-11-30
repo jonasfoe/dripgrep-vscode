@@ -40,7 +40,8 @@
     "onView:dripgrep.searchView",
     "onCommand:dripgrep.focusSearch",
     "onCommand:dripgrep.searchInFolder",
-    "onCommand:dripgrep.searchWhere"
+    "onCommand:dripgrep.searchWhere",
+    "onCommand:dripgrep.searchSchema"
   ],
   "contributes": {
     "viewsContainers": {
@@ -73,6 +74,10 @@
       {
         "command": "dripgrep.searchWhere",
         "title": "DripGrep: Search Column : Value"
+      },
+      {
+        "command": "dripgrep.searchSchema",
+        "title": "DripGrep: Search Schema (Tables & Columns)"
       }
     ],
     "menus": {
