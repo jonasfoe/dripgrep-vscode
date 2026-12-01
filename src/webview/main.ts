@@ -1326,7 +1326,7 @@ function renderWarnings(): void {
 
 function formatColumnLabel(column: string, fieldPath?: string): string {
   if (!fieldPath) return column;
-  return fieldPath.startsWith("[")
+  return fieldPath.startsWith("[]")
     ? `${column}${fieldPath}`
     : `${column}.${fieldPath}`;
 }

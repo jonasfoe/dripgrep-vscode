@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Nested column label formatting:** Attach only `[]` array wildcards without a separating `.` so literal bracket keys (e.g. `meta.[weird]`) match `dripgrep`'s unified path spec.
+
 ## [0.1.0] - 2026-12-01
 
 ### Added
