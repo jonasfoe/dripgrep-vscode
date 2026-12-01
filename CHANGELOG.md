@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-01
+
+### Changed
+- **Bundled `dripgrep v0.2.0` & Marketplace refresh:** Ships the `dripgrep v0.2.0` search engine (nested path/glob `-c` column filters, DuckDB nested `STRUCT`/`LIST`/`ARRAY`/`MAP` parity, unified `Map` `[].key`/`[].value` paths, and `--max-field-depth` safety guard), plus refreshed Marketplace README copy and hero screenshot.
+
 ### Fixed
 - **Nested column label formatting:** Attach only `[]` array wildcards without a separating `.` so literal bracket keys (e.g. `meta.[weird]`) match `dripgrep`'s unified path spec.
 
