@@ -5,6 +5,9 @@
     <code>Ctrl+Shift+F</code> for your datasets, with a little extra drip — powered by the <a href="https://github.com/jonasfoe/dripgrep"><code>dripgrep</code></a> CLI (<code>dripgrep --json</code>).
   </p>
   <p>
+    <strong>Lightweight by design:</strong> lazy-activated, no Python or external runtimes, no telemetry, and leaves your built-in <code>Ctrl+Shift+F</code> untouched.
+  </p>
+  <p>
     <a href="#features"><img src="https://img.shields.io/badge/Parquet-50ABF1?style=flat-square" alt="Apache Parquet" /></a>
     <a href="#features"><img src="https://img.shields.io/badge/Arrow_%2F_Feather-1E293B?style=flat-square" alt="Apache Arrow / Feather" /></a>
     <a href="#features"><img src="https://img.shields.io/badge/DuckDB-FFF000?style=flat-square" alt="DuckDB" /></a>
@@ -26,7 +29,7 @@
 <p align="center">
   <img src="images/screenshot-search.png" alt="DripGrep Data Search in VS Code" width="860" />
   <br />
-  <sub><em>DripGrep (cyan) searching across formats in VS Code, shown alongside optional companions <a href="https://marketplace.visualstudio.com/items?itemName=dripgrep.dripview">DripView</a> (violet) and <a href="https://marketplace.visualstudio.com/items?itemName=dripgrep.dripdb">DripDB</a> (amber).</em></sub>
+  <sub><em>DripGrep searching across formats in VS Code, shown alongside optional companions <a href="https://marketplace.visualstudio.com/items?itemName=dripgrep.dripview">DripView</a> (with <code>@dripview</code> Chat) and <a href="https://marketplace.visualstudio.com/items?itemName=dripgrep.dripdb">DripDB</a>.</em></sub>
 </p>
 
 <details>
