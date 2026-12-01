@@ -30,3 +30,4 @@ npm test
 1. Ensure `npm run typecheck`, `npm run build`, and `npm test` all pass.
 2. Keep integration with `dripview.openAt(...)` optional and resilient (with `vscode.open` fallback).
 3. Respect VS Code theme tokens in webview styles and monochrome Activity Bar SVGs.
+4. Add a brief user-facing bullet under `## [Unreleased]` in `CHANGELOG.md` for features or bug fixes (skip for CI/docs/test-only changes); PRs are typically squash-merged.
