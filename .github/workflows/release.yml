@@ -5,14 +5,13 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
-      # TEMPORARY pre-release convenience: defaults to "main" before dripgrep v0.1.0 is tagged.
       # Tagged releases (`push.tags: ["v*"]`) ALWAYS pin to `env.DRIPGREP_REF`.
-      # Once dripgrep v0.1.0 is tagged, set `default: ""` so manual runs also default to `DRIPGREP_REF`.
+      # Manual runs also default to `env.DRIPGREP_REF` unless overridden here.
       dripgrep_ref:
-        description: "Git ref of jonasfoe/dripgrep for manual test runs (temporary pre-release default: main; v* tags always pin to DRIPGREP_REF)"
+        description: "Optional git ref of jonasfoe/dripgrep for manual test runs (defaults to DRIPGREP_REF)"
         required: false
         type: string
-        default: "main"
+        default: ""
       include_universal:
         description: "Also build a universal (no-binary) VSIX alongside bundled targets"
         required: false
