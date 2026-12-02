@@ -3,6 +3,8 @@ export const DATA_VIEWER_PROTOCOL_VERSION = 1 as const;
 export interface DataTargetV1 {
   version: 1;
   kind?: "schema" | "value" | "metadata";
+  archivePath?: string[];
+  innerFormat?: string;
   table?: string;
   row?: number;
   rows?: number[];
@@ -25,6 +27,7 @@ export interface ViewerRegistration {
   extensionId: string;
   command: string;
   formats: string[];
+  archives?: string[];
 }
 
 export interface ViewerPreferences {
@@ -65,18 +68,59 @@ export function discoverViewers(
     );
     if (formats.length === 0) continue;
 
+    const archives = Array.isArray(decl.archives)
+      ? decl.archives
+          .filter((a): a is string => typeof a === "string" && a.trim().length > 0)
+          .map((a) => a.trim())
+      : undefined;
+
     viewers.push({
       extensionId: ext.id,
       command: decl.command.trim(),
       formats,
+      ...(archives && archives.length > 0 ? { archives } : {}),
     });
   }
 
   return viewers;
 }
 
+/**
+ * Infer the archive container type (`"zip"`, `"mzpeak"`, `"tar"`, `"tar.gz"`, `"tar.zst"`)
+ * from a file path, or `undefined` if the path is not a recognized archive extension.
+ */
+export function inferArchiveType(filePath: string): string | undefined {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith(".tar.gz") || lower.endsWith(".tgz")) {
+    return "tar.gz";
+  }
+  if (lower.endsWith(".tar.zst") || lower.endsWith(".tzst")) {
+    return "tar.zst";
+  }
+  if (lower.endsWith(".tar")) {
+    return "tar";
+  }
+  if (lower.endsWith(".zip")) {
+    return "zip";
+  }
+  if (lower.endsWith(".mzpeak")) {
+    return "mzpeak";
+  }
+  return undefined;
+}
+
 function supportsFormat(viewer: ViewerRegistration, format: string): boolean {
   return viewer.formats.includes("*") || viewer.formats.includes(format);
+}
+
+function supportsArchive(
+  viewer: ViewerRegistration,
+  archiveType: string
+): boolean {
+  return Boolean(
+    viewer.archives &&
+      (viewer.archives.includes("*") || viewer.archives.includes(archiveType))
+  );
 }
 
 /**
@@ -86,7 +130,8 @@ function supportsFormat(viewer: ViewerRegistration, format: string): boolean {
 export function resolveViewer(
   format: string,
   viewers: readonly ViewerRegistration[],
-  prefs: ViewerPreferences
+  prefs: ViewerPreferences,
+  options?: { archiveType?: string }
 ): ResolvedViewerAction {
   const override = prefs.viewerByFormat[format]?.trim();
   const choice = override || prefs.viewer.trim() || "auto";
@@ -120,7 +165,12 @@ export function resolveViewer(
     return { kind: "fallback" };
   }
 
-  const compatible = viewers.filter((v) => supportsFormat(v, format));
+  const archiveType = options?.archiveType;
+  const compatible = viewers.filter(
+    (v) =>
+      supportsFormat(v, format) &&
+      (!archiveType || supportsArchive(v, archiveType))
+  );
   if (compatible.length === 0) {
     return { kind: "fallback" };
   }

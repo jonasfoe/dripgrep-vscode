@@ -129,7 +129,7 @@
         "dripgrep.noText": {
           "type": "boolean",
           "default": false,
-          "description": "Skip uncompressed plain-text formats (.csv, .tsv, .jsonl, .ndjson) while still searching binary and .gz files (--no-text)."
+          "description": "Skip text-based formats (CSV, TSV, JSONL, JSON), including compressed and archived copies, searching binary formats only (--no-text)."
         },
         "dripgrep.allTypes": {
           "type": "boolean",

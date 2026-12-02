@@ -50,9 +50,20 @@ export interface FileStats {
   columns_scanned: number;
 }
 
+export type WarningCode =
+  | "encrypted"
+  | "compressed_archive_skipped"
+  | "member_too_large"
+  | "archive_depth_exceeded"
+  | "depth_truncated"
+  | "locked"
+  | "corrupt"
+  | (string & {});
+
 export interface BeginEvent {
   type: "begin";
   path: string;
+  archive_path?: string[];
   format: DataFormat;
   displayName?: string;
   displayDetail?: string;
@@ -61,6 +72,7 @@ export interface BeginEvent {
 export interface SchemaMatchEvent {
   type: "match";
   path: string;
+  archive_path?: string[];
   table: string | null;
   kind: "schema";
   column: string;
@@ -72,6 +84,7 @@ export interface SchemaMatchEvent {
 export interface ValueMatchEvent {
   type: "match";
   path: string;
+  archive_path?: string[];
   table: string | null;
   kind: "value";
   row: number;
@@ -84,6 +97,7 @@ export interface ValueMatchEvent {
 export interface MetadataMatchEvent {
   type: "match";
   path: string;
+  archive_path?: string[];
   table: string | null;
   kind: "metadata";
   key: string;
@@ -97,12 +111,15 @@ export type MatchEvent = SchemaMatchEvent | ValueMatchEvent | MetadataMatchEvent
 export interface WarningEvent {
   type: "warning";
   path: string;
+  archive_path?: string[];
+  code?: WarningCode;
   message: string;
 }
 
 export interface EndEvent {
   type: "end";
   path: string;
+  archive_path?: string[];
   stats: FileStats;
 }
 
@@ -132,6 +149,7 @@ export interface SearchRequest {
 
 export interface OpenResultPayload {
   path: string;
+  archivePath?: string[];
   format: DataFormat;
   kind: "schema" | "value" | "metadata";
   table?: string | null;
@@ -157,6 +175,7 @@ export type WebviewToHostMessage =
   | {
       type: "openFileMatches";
       path: string;
+      archivePath?: string[];
       format: DataFormat;
       table?: string | null;
       matches: MatchEvent[];
@@ -173,6 +192,7 @@ export type WebviewToHostMessage =
       type: "copySql";
       scope: "match" | "file";
       path: string;
+      archivePath?: string[];
       format: DataFormat;
       table?: string | null;
       matches: MatchEvent[];

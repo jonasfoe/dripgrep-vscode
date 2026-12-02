@@ -912,7 +912,7 @@ function updateFormatsButton(): void {
 
   formatsBtn.textContent = isDefault
     ? `Formats${dbSuffix} ▾`
-    : `Formats: ${enabledCount}/${state.formats.length}${state.noText ? " · gz/bin" : ""}${dbSuffix} ▾`;
+    : `Formats: ${enabledCount}/${state.formats.length}${state.noText ? " · binary" : ""}${dbSuffix} ▾`;
   formatsBtn.classList.toggle(
     "active",
     !isDefault || enabledDbCount > 0 || state.formatsPopoutOpen
@@ -1004,7 +1004,7 @@ function renderFormatsPopout(): void {
   const footer = el("div", "formats-popout-footer");
   const noTextLabel = el("label", "checkbox-row format-opt-row");
   noTextLabel.title =
-    "Skip uncompressed plain-text files (.csv, .tsv, .jsonl, .json) while keeping .gz streams and binary formats";
+    "Skip text-based formats (CSV, TSV, JSONL, JSON), including .gz and archived copies — search binary formats only";
   const noTextCb = document.createElement("input");
   noTextCb.type = "checkbox";
   noTextCb.checked = state.noText;
@@ -1015,8 +1015,8 @@ function renderFormatsPopout(): void {
   });
   noTextLabel.append(
     noTextCb,
-    el("span", "format-opt-label", "Skip plain text (--no-text)"),
-    el("span", "format-opt-exts", "keeps .gz & binary")
+    el("span", "format-opt-label", "Skip text formats (--no-text)"),
+    el("span", "format-opt-exts", "binary formats only")
   );
   footer.appendChild(noTextLabel);
   formatsPopout.appendChild(footer);

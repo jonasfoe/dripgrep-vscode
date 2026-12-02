@@ -16,6 +16,7 @@ const {
   generateFileSql,
   generateMatchSql,
   getFormatCapabilities,
+  inferArchiveType,
   isRemoteDbFormat,
   resolveViewer,
 } = require(path.join(vscodeDir, "dist", "core.cjs"));
@@ -454,6 +455,99 @@ test("discoverViewers and resolveViewer implement dataViewerDeepLink v1 priority
   // Unsupported format falls back cleanly
   assert.deepEqual(
     resolveViewer("h5ad", viewers, { viewer: "auto", viewerByFormat: {} }),
+    { kind: "fallback" }
+  );
+});
+
+test("inferArchiveType and archive-aware resolveViewer filter viewers by archive capability", () => {
+  assert.equal(inferArchiveType("/data/backups/q4.zip"), "zip");
+  assert.equal(inferArchiveType("/data/run.MZPEAK"), "mzpeak");
+  assert.equal(inferArchiveType("/data/dump.tar"), "tar");
+  assert.equal(inferArchiveType("/data/dump.tar.gz"), "tar.gz");
+  assert.equal(inferArchiveType("/data/dump.tgz"), "tar.gz");
+  assert.equal(inferArchiveType("/data/dump.tar.zst"), "tar.zst");
+  assert.equal(inferArchiveType("/data/dump.tzst"), "tar.zst");
+  assert.equal(inferArchiveType("/data/users.parquet"), undefined);
+  assert.equal(inferArchiveType("/data/events.csv.gz"), undefined);
+
+  const viewers = discoverViewers([
+    {
+      id: "acme.parquet-only",
+      packageJSON: {
+        dataViewerDeepLink: {
+          version: DATA_VIEWER_PROTOCOL_VERSION,
+          command: "acme.openParquet",
+          formats: ["parquet"],
+        },
+      },
+    },
+    {
+      id: "other.archive-viewer",
+      packageJSON: {
+        dataViewerDeepLink: {
+          version: 1,
+          command: "other.openArchive",
+          formats: ["parquet", "csv"],
+          archives: ["zip", "tar"],
+        },
+      },
+    },
+    {
+      id: "dripgrep.dripview",
+      packageJSON: {
+        dataViewerDeepLink: {
+          version: 1,
+          command: "dripview.openAt",
+          formats: ["parquet", "sqlite"],
+          archives: ["zip", "tar", "tar.gz", "mzpeak"],
+        },
+      },
+    },
+  ]);
+
+  assert.equal(viewers.length, 3);
+  assert.equal(viewers[0].archives, undefined);
+  assert.deepEqual(viewers[1].archives, ["zip", "tar"]);
+  assert.deepEqual(viewers[2].archives, ["zip", "tar", "tar.gz", "mzpeak"]);
+
+  // Auto with archiveType skips non-archive viewers and prefers dripgrep.dripview when compatible
+  assert.deepEqual(
+    resolveViewer(
+      "parquet",
+      viewers,
+      { viewer: "auto", viewerByFormat: {} },
+      { archiveType: "zip" }
+    ),
+    {
+      kind: "deepLink",
+      command: "dripview.openAt",
+      extensionId: "dripgrep.dripview",
+    }
+  );
+
+  // Archive format supported only by other.archive-viewer selects it instead of parquet-only
+  assert.deepEqual(
+    resolveViewer(
+      "csv",
+      viewers,
+      { viewer: "auto", viewerByFormat: {} },
+      { archiveType: "zip" }
+    ),
+    {
+      kind: "deepLink",
+      command: "other.openArchive",
+      extensionId: "other.archive-viewer",
+    }
+  );
+
+  // Unsupported archiveType falls back cleanly even if format is supported
+  assert.deepEqual(
+    resolveViewer(
+      "parquet",
+      viewers,
+      { viewer: "auto", viewerByFormat: {} },
+      { archiveType: "tar.zst" }
+    ),
     { kind: "fallback" }
   );
 });

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Workspace / folder guard for local searches:** When no workspace folder is open, DripGrep no longer silently crawls `process.cwd()` with `.` — instead it prompts you to open a folder, enter an explicit path in the **Folder** filter, or enable a DripDB connection.
+- **`--no-text` binary-only wording & archive deep-link routing prep:** Updated `--no-text` labels and settings descriptions to reflect binary-only search (skipping CSV/TSV/JSONL/JSON everywhere, including `.gz` streams), and added `archivePath` / `archives` capability filtering to `dataViewerDeepLink` v1.
 
 ### Fixed
 - **Relative search paths opening as `/./...` on first click:** Search roots and streamed result paths are now always normalized to clean absolute paths (and non-URI target paths are resolved before creating `file://` URIs), preventing broken `/./...` paths when opening matched files in DripView or VS Code.

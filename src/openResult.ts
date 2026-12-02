@@ -4,6 +4,7 @@ import { normalizeResourcePath } from "./searchRoots";
 import type { DataFormat } from "./shared/types";
 import {
   discoverViewers,
+  inferArchiveType,
   resolveViewer,
   type DataTargetV1,
   type ViewerPreferences,
@@ -31,7 +32,15 @@ export async function openDataTarget(
 ): Promise<void> {
   const uri = toTargetUri(filePath);
   const viewers = discoverViewers(vscode.extensions.all);
-  const resolved = resolveViewer(format, viewers, prefs);
+  const archiveType = target.archivePath?.length
+    ? inferArchiveType(filePath)
+    : undefined;
+  const resolved = resolveViewer(
+    format,
+    viewers,
+    prefs,
+    archiveType ? { archiveType } : undefined
+  );
 
   if (resolved.kind === "deepLink") {
     await vscode.commands.executeCommand(resolved.command, uri, target);
@@ -44,7 +53,7 @@ export async function openDataTarget(
   }
 
   const caps = getFormatCapabilities(format);
-  if (caps.duckdbQueryable) {
+  if (!archiveType && caps.duckdbQueryable) {
     const commands = await vscode.commands.getCommands(true);
     if (commands.includes("dripview.openAt")) {
       await vscode.commands.executeCommand("dripview.openAt", uri, target);
