@@ -11,4 +11,5 @@ esbuild.config.js
 **/*.ts
 **/*.map
 dist/core.cjs
-media/**/*.mp4
+assets/**
+**/*.mp4
