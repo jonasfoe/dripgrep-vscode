@@ -1,5 +1,11 @@
 export { resolveBinary } from "./binaryResolver";
 export { buildArgs, querySupportedFormats, SearchRunner } from "./searchRunner";
+export {
+  normalizeResourcePath,
+  normalizeSearchEventPath,
+  resolveSearchRoots,
+  type ResolveSearchRootsResult,
+} from "./searchRoots";
 export { computeFormatFilters, DEFAULT_FORMAT_SPECS } from "./shared/formats";
 export {
   collapseOneLayer,

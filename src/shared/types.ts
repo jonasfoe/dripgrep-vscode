@@ -187,6 +187,7 @@ export type WebviewToHostMessage =
     }
   | { type: "copyText"; text: string; label: string }
   | { type: "openFile"; path: string }
+  | { type: "openFolder" }
   | { type: "addDbConnection" }
   | { type: "manageDbConnections" }
   | { type: "installDbExtension" }
@@ -205,9 +206,14 @@ export type HostToWebviewMessage =
   | {
       type: "init";
       defaults: InitDefaults;
+      hasWorkspace: boolean;
       binaryAvailable: boolean;
       binaryInfo: string;
       dbStatus: DbProviderStatus;
+    }
+  | {
+      type: "workspaceChanged";
+      hasWorkspace: boolean;
     }
   | {
       type: "dbSourcesUpdated";

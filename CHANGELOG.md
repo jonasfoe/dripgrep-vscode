@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Workspace / folder guard for local searches:** When no workspace folder is open, DripGrep no longer silently crawls `process.cwd()` with `.` — instead it prompts you to open a folder, enter an explicit path in the **Folder** filter, or enable a DripDB connection.
+
+### Fixed
+- **Relative search paths opening as `/./...` on first click:** Search roots and streamed result paths are now always normalized to clean absolute paths (and non-URI target paths are resolved before creating `file://` URIs), preventing broken `/./...` paths when opening matched files in DripView or VS Code.
+
 ## [0.1.2] - 2026-12-02
 
 ### Fixed

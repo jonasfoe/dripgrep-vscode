@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { getFormatCapabilities } from "./capabilities";
+import { normalizeResourcePath } from "./searchRoots";
 import type { DataFormat } from "./shared/types";
 import {
   discoverViewers,
@@ -14,7 +15,7 @@ export function toTargetUri(resourcePath: string): vscode.Uri {
   if (/^[a-z][a-z0-9+.-]+:\/\//i.test(resourcePath)) {
     return vscode.Uri.parse(resourcePath);
   }
-  return vscode.Uri.file(resourcePath);
+  return vscode.Uri.file(normalizeResourcePath(resourcePath));
 }
 
 /**

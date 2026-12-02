@@ -72,6 +72,7 @@ const state = {
   openSqlPopoutKey: null as string | null,
   maxMatchesPerFile: 200,
   defaultMaxMatchesPerFile: 200,
+  hasWorkspace: true,
   binaryAvailable: true,
   binaryInfo: "",
   files: new Map<string, FileResultGroup>(),
@@ -417,6 +418,7 @@ columnsInput.addEventListener("input", () => {
 folderInput.addEventListener("input", () => {
   state.folderFilter = folderInput.value;
   updateFilterToggleIndicator();
+  renderBanner();
   scheduleSearch();
 });
 
@@ -637,17 +639,30 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
       gitignoreCheckbox.checked = msg.defaults.respectGitignore;
       maxMatchesInput.value = String(msg.defaults.maxMatchesPerFile);
       allTypesCheckbox.checked = msg.defaults.allTypes;
+      state.hasWorkspace = msg.hasWorkspace;
       state.binaryAvailable = msg.binaryAvailable;
       state.binaryInfo = msg.binaryInfo;
       applyDbStatus(msg.dbStatus, true);
       updateFilterToggleIndicator();
       updateScopeButtons();
       renderBanner();
+      renderStatus();
+      break;
+    }
+
+    case "workspaceChanged": {
+      state.hasWorkspace = msg.hasWorkspace;
+      renderBanner();
+      renderStatus();
+      if (msg.hasWorkspace && hasActiveQuery()) {
+        triggerSearchImmediate();
+      }
       break;
     }
 
     case "dbSourcesUpdated": {
       applyDbStatus(msg.dbStatus, false);
+      renderBanner();
       break;
     }
 
@@ -741,7 +756,11 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
       renderBanner();
       renderStatus();
       if (state.totalMatches === 0 && !state.errorMessage && hasActiveQuery()) {
-        renderNoMatches();
+        if (isLocalBlockedByNoWorkspace()) {
+          renderResultsEmptyHint();
+        } else {
+          renderNoMatches();
+        }
       }
       break;
     }
@@ -1121,6 +1140,14 @@ function renderFormatsPopout(): void {
   formatsPopout.appendChild(dbSection);
 }
 
+function isLocalBlockedByNoWorkspace(): boolean {
+  return (
+    !state.hasWorkspace &&
+    !state.folderFilter.trim() &&
+    getEnabledDbConnections().length === 0
+  );
+}
+
 function renderBanner(): void {
   bannerEl.replaceChildren();
   if (state.errorMessage) {
@@ -1131,6 +1158,24 @@ function renderBanner(): void {
   if (!state.binaryAvailable && getEnabledDbConnections().length === 0) {
     bannerEl.className = "banner warn";
     bannerEl.textContent = state.binaryInfo;
+    return;
+  }
+  if (isLocalBlockedByNoWorkspace()) {
+    bannerEl.className = "banner warn";
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "formats-link-btn";
+    openBtn.textContent = "Open Folder…";
+    openBtn.addEventListener("click", () => {
+      vscode.postMessage({ type: "openFolder" });
+    });
+    bannerEl.append(
+      document.createTextNode("No folder open. "),
+      openBtn,
+      document.createTextNode(
+        " or enter a path in Folder filter (or enable a DripDB connection)."
+      )
+    );
     return;
   }
   bannerEl.className = "banner hidden";
@@ -1185,6 +1230,9 @@ function renderStatus(): void {
 
   if (state.searching) {
     statusText.textContent = `Searching… ${state.totalMatches} ${matchWord} in ${matchedFileCount} ${fileWord} (${state.filesSearched} scanned)`;
+  } else if (isLocalBlockedByNoWorkspace() && state.totalMatches === 0) {
+    statusText.textContent =
+      "Open a folder or enter a Folder path to search local files.";
   } else {
     const timePart =
       state.durationMs !== null ? ` · ${state.durationMs}ms` : "";

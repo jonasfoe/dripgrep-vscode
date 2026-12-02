@@ -1,5 +1,7 @@
 import { ChildProcess, execFile, spawn } from "child_process";
+import * as path from "path";
 import { promisify } from "util";
+import { normalizeSearchEventPath } from "./searchRoots";
 import { DEFAULT_FORMAT_SPECS } from "./shared/formats";
 import type { FormatSpec, SearchEvent, SearchRequest } from "./shared/types";
 
@@ -156,6 +158,7 @@ export class SearchRunner {
     this.cancelledSearchId = null;
 
     const startedAt = Date.now();
+    const eventBaseDir = cwd ? path.resolve(cwd) : process.cwd();
     let child: ChildProcess;
     try {
       child = spawn(command, args, {
@@ -206,7 +209,7 @@ export class SearchRunner {
       if (!line) return;
       try {
         const event = JSON.parse(line) as SearchEvent;
-        pendingEvents.push(event);
+        pendingEvents.push(normalizeSearchEventPath(event, eventBaseDir));
       } catch {
         // Ignore non-JSON noise if any; stderr captures diagnostics.
       }

@@ -10,6 +10,11 @@ import {
 } from "./dbSourceProtocol";
 import { openDataTarget } from "./openResult";
 import {
+  normalizeResourcePath,
+  resolveSearchRoots as resolveSearchRootsForFolders,
+  type ResolveSearchRootsResult,
+} from "./searchRoots";
+import {
   buildArgs,
   querySupportedFormats,
   SearchRunner,
@@ -42,11 +47,23 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
   private dbApi: DataSearchSourceApiV1 | null = null;
   private dbConnSub: vscode.Disposable | null = null;
   private readonly extChangeSub: vscode.Disposable;
+  private readonly workspaceFoldersSub: vscode.Disposable;
 
   constructor(private readonly context: vscode.ExtensionContext) {
     this.extChangeSub = vscode.extensions.onDidChange(() => {
       void this.refreshDbProviderAndNotify();
     });
+    this.workspaceFoldersSub = vscode.workspace.onDidChangeWorkspaceFolders(
+      () => {
+        if (this.isWebviewReady) {
+          this.postMessage({
+            type: "workspaceChanged",
+            hasWorkspace:
+              (vscode.workspace.workspaceFolders?.length ?? 0) > 0,
+          });
+        }
+      }
+    );
   }
 
   public resolveWebviewView(webviewView: vscode.WebviewView): void {
@@ -127,6 +144,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
     this.cancelActiveSearch();
     this.dbConnSub?.dispose();
     this.extChangeSub.dispose();
+    this.workspaceFoldersSub.dispose();
   }
 
   private cancelActiveSearch(): void {
@@ -244,36 +262,11 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
     };
   }
 
-  private resolveSearchRoots(folderFilter: string): {
-    roots: string[];
-    cwd?: string;
-  } {
-    const workspaceFolders = vscode.workspace.workspaceFolders ?? [];
-    const primaryCwd = workspaceFolders[0]?.uri.fsPath;
-    const trimmed = folderFilter.trim();
-
-    if (!trimmed || trimmed === ".") {
-      if (workspaceFolders.length > 0) {
-        return {
-          roots: workspaceFolders.map((f) => f.uri.fsPath),
-          cwd: primaryCwd,
-        };
-      }
-      return { roots: ["."] };
-    }
-
-    if (path.isAbsolute(trimmed)) {
-      return { roots: [trimmed], cwd: primaryCwd };
-    }
-
-    if (workspaceFolders.length > 0) {
-      return {
-        roots: workspaceFolders.map((f) => path.resolve(f.uri.fsPath, trimmed)),
-        cwd: primaryCwd,
-      };
-    }
-
-    return { roots: [trimmed] };
+  private resolveSearchRoots(folderFilter: string): ResolveSearchRootsResult {
+    const workspaceFolders = (vscode.workspace.workspaceFolders ?? []).map(
+      (f) => f.uri.fsPath
+    );
+    return resolveSearchRootsForFolders(folderFilter, workspaceFolders);
   }
 
   private async handleMessage(msg: WebviewToHostMessage): Promise<void> {
@@ -301,6 +294,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
             excludeFormats: cfg.excludeFormats,
             formats,
           },
+          hasWorkspace: (vscode.workspace.workspaceFolders?.length ?? 0) > 0,
           binaryAvailable: binResult.resolved !== null,
           binaryInfo: binResult.resolved
             ? `${binResult.resolved.command} (${binResult.resolved.source})`
@@ -598,8 +592,13 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       case "openFile": {
         await vscode.commands.executeCommand(
           "vscode.open",
-          vscode.Uri.file(msg.path)
+          vscode.Uri.file(normalizeResourcePath(msg.path))
         );
+        break;
+      }
+
+      case "openFolder": {
+        await vscode.commands.executeCommand("workbench.action.files.openFolder");
         break;
       }
     }
@@ -668,7 +667,18 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       return;
     }
 
-    if (!shouldRunLocal && !shouldRunDb) {
+    const localResolution = shouldRunLocal
+      ? this.resolveSearchRoots(request.folderFilter)
+      : null;
+    const canRunLocal = Boolean(
+      shouldRunLocal &&
+        binResult.resolved &&
+        localResolution &&
+        !localResolution.needsWorkspace &&
+        localResolution.roots.length > 0
+    );
+
+    if (!canRunLocal && !shouldRunDb) {
       this.postMessage({
         type: "searchFinished",
         searchId: request.searchId,
@@ -687,8 +697,8 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       Promise<{ exitCode: number | null; cancelled: boolean; stderr: string }>
     > = [];
 
-    if (shouldRunLocal && binResult.resolved) {
-      const { roots, cwd } = this.resolveSearchRoots(request.folderFilter);
+    if (canRunLocal && binResult.resolved && localResolution) {
+      const { roots, cwd } = localResolution;
       const args = buildArgs(request, roots, {
         maxMatchesPerFile: request.maxMatchesPerFile ?? cfg.maxMatchesPerFile,
         threads: cfg.threads,
