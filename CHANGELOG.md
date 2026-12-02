@@ -7,10 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-02
+
 ### Added
 - **Archive result grouping & `.zst` fallback formats:** Keyed sidebar result groups and warnings by `archive_path` (`file.zip!/member`) so multi-member `.tar`/`.zip`/`.mzpeak` search results display cleanly without colliding, suppressed invalid DuckDB SQL popouts for archive members, avoided opening raw binary archives on fallback clicks (`Reveal Archive`), and added `.csv.zst`/`.tsv.zst`/`.jsonl.zst`/`.ndjson.zst`/`.json.zst` to fallback format specs.
 
 ### Changed
+- **Bundled `dripgrep v0.3.0`:** Ships the `dripgrep v0.3.0` search engine (default `.tar`/`.zip`/`.mzpeak` archive search, `.zst` single-file streams, `-z` compressed containers, password-protected `.xlsx`/`.duckdb`/`.zip`, binary-only `--no-text`, structured `archive_path` and warning codes).
 - **Workspace / folder guard for local searches:** When no workspace folder is open, DripGrep no longer silently crawls `process.cwd()` with `.` — instead it prompts you to open a folder, enter an explicit path in the **Folder** filter, or enable a DripDB connection.
 - **`--no-text` binary-only wording & archive deep-link routing prep:** Updated `--no-text` labels and settings descriptions to reflect binary-only search (skipping CSV/TSV/JSONL/JSON everywhere, including `.gz` streams), and added `archivePath` / `archives` capability filtering to `dataViewerDeepLink` v1.
 
