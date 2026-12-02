@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Restored sidebar styling and Activity Bar icon in published VSIX packages:** Narrowed `.vscodeignore` to exclude only walkthrough videos (`media/**/*.mp4`) so `media/webview.css` and `media/icon.svg` are included in Marketplace and Open VSX releases.
+
 ## [0.1.1] - 2026-12-01
 
 ### Changed

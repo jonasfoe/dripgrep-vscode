@@ -122,6 +122,33 @@ jobs:
       - run: npm test
       - run: npx --yes @vscode/vsce package
 
+      - name: Verify required runtime assets in VSIX
+        shell: bash
+        run: |
+          vsix=$(ls -1 *.vsix | head -n 1)
+          echo "Checking $vsix for required runtime assets"
+          python3 -c '
+          import sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1])
+          names = set(z.namelist())
+          required = [
+              "extension/dist/extension.js",
+              "extension/dist/webview.js",
+              "extension/media/webview.css",
+              "extension/media/icon.svg",
+              "extension/images/icon.png",
+          ]
+          missing = [r for r in required if r not in names]
+          mp4s = [n for n in names if n.lower().endswith(".mp4")]
+          if missing:
+              print("Missing required assets:", missing)
+              sys.exit(1)
+          if mp4s:
+              print("Unexpected .mp4 assets in VSIX:", mp4s)
+              sys.exit(1)
+          print("Verified required runtime assets in", sys.argv[1])
+          ' "$vsix"
+
       - uses: actions/upload-artifact@v7
         with:
           name: dripgrep-vscode-universal
@@ -240,12 +267,33 @@ jobs:
       - run: npm test
       - run: npx --yes @vscode/vsce package --target ${{ matrix.target }}
 
-      - name: Verify dripgrep binary in VSIX
+      - name: Verify required runtime assets and dripgrep binary in VSIX
         shell: bash
         run: |
           vsix=$(ls -1 *.vsix | head -n 1)
-          echo "Checking $vsix for extension/bin/${{ matrix.bin_name }}"
-          python3 -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); hits = [n for n in z.namelist() if n == 'extension/bin/${{ matrix.bin_name }}']; print(hits); sys.exit(0 if hits else 1)" "$vsix"
+          echo "Checking $vsix for required runtime assets and extension/bin/${{ matrix.bin_name }}"
+          python3 -c '
+          import sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1])
+          names = set(z.namelist())
+          required = [
+              "extension/dist/extension.js",
+              "extension/dist/webview.js",
+              "extension/media/webview.css",
+              "extension/media/icon.svg",
+              "extension/images/icon.png",
+              "extension/bin/${{ matrix.bin_name }}",
+          ]
+          missing = [r for r in required if r not in names]
+          mp4s = [n for n in names if n.lower().endswith(".mp4")]
+          if missing:
+              print("Missing required assets:", missing)
+              sys.exit(1)
+          if mp4s:
+              print("Unexpected .mp4 assets in VSIX:", mp4s)
+              sys.exit(1)
+          print("Verified required runtime assets and binary in", sys.argv[1])
+          ' "$vsix"
 
       - uses: actions/upload-artifact@v7
         with:
