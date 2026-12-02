@@ -43,6 +43,19 @@ export type ResolvedViewerAction =
 const PREFERRED_DEFAULT_VIEWER_ID = "dripgrep.dripview";
 
 /**
+ * Build a unique UI/grouping key separating distinct archive members inside the
+ * same container file (e.g., `archive.zip!/nested/users.csv`).
+ */
+export function fileResultKey(
+  filePath: string,
+  archivePath?: readonly string[]
+): string {
+  return archivePath && archivePath.length > 0
+    ? `${filePath}!/${archivePath.join("!/")}`
+    : filePath;
+}
+
+/**
  * Inspect installed extensions' `package.json` manifests (without activating them)
  * for the vendor-neutral `dataViewerDeepLink` v1 declaration.
  */

@@ -20,6 +20,7 @@ import type {
   WarningEvent,
   WebviewToHostMessage,
 } from "../shared/types";
+import { fileResultKey } from "../viewerProtocol";
 
 declare function acquireVsCodeApi(): {
   postMessage(msg: WebviewToHostMessage): void;
@@ -29,6 +30,7 @@ declare function acquireVsCodeApi(): {
 
 interface FileResultGroup {
   path: string;
+  archivePath?: string[];
   format: DataFormat;
   displayName?: string;
   displayDetail?: string;
@@ -784,10 +786,12 @@ function applyEvents(events: SearchEvent[]): void {
     switch (event.type) {
       case "begin": {
         state.filesSearched += 1;
-        const existing = state.files.get(event.path);
+        const key = fileResultKey(event.path, event.archive_path);
+        const existing = state.files.get(key);
         if (!existing) {
-          state.files.set(event.path, {
+          state.files.set(key, {
             path: event.path,
+            archivePath: event.archive_path,
             format: event.format,
             displayName: event.displayName,
             displayDetail: event.displayDetail,
@@ -806,10 +810,12 @@ function applyEvents(events: SearchEvent[]): void {
       }
 
       case "match": {
-        let group = state.files.get(event.path);
+        const key = fileResultKey(event.path, event.archive_path);
+        let group = state.files.get(key);
         if (!group) {
           group = {
             path: event.path,
+            archivePath: event.archive_path,
             format: "parquet",
             matches: [],
             collapsed: false,
@@ -817,19 +823,20 @@ function applyEvents(events: SearchEvent[]): void {
             done: false,
             truncated: false,
           };
-          state.files.set(event.path, group);
+          state.files.set(key, group);
         }
         if (group.matches.length === 0) {
-          state.fileOrder.push(event.path);
+          state.fileOrder.push(key);
         }
         group.matches.push(event);
         state.totalMatches += 1;
-        dirtyFiles.add(event.path);
+        dirtyFiles.add(key);
         break;
       }
 
       case "end": {
-        const group = state.files.get(event.path);
+        const key = fileResultKey(event.path, event.archive_path);
+        const group = state.files.get(key);
         if (group) {
           group.done = true;
           const totalInFile =
@@ -838,7 +845,7 @@ function applyEvents(events: SearchEvent[]): void {
             (event.stats.metadata_matches ?? 0);
           if (totalInFile >= state.maxMatchesPerFile) {
             group.truncated = true;
-            dirtyFiles.add(event.path);
+            dirtyFiles.add(key);
           }
         }
         break;
@@ -852,8 +859,8 @@ function applyEvents(events: SearchEvent[]): void {
     }
   }
 
-  for (const filePath of dirtyFiles) {
-    renderOrUpdateFileGroup(filePath);
+  for (const groupKey of dirtyFiles) {
+    renderOrUpdateFileGroup(groupKey);
   }
   if (warningsAdded) {
     renderWarnings();
@@ -1004,7 +1011,7 @@ function renderFormatsPopout(): void {
   const footer = el("div", "formats-popout-footer");
   const noTextLabel = el("label", "checkbox-row format-opt-row");
   noTextLabel.title =
-    "Skip text-based formats (CSV, TSV, JSONL, JSON), including .gz and archived copies — search binary formats only";
+    "Skip text-based formats (CSV, TSV, JSONL, JSON), including .gz/.zst streams and archived copies — search binary formats only";
   const noTextCb = document.createElement("input");
   noTextCb.type = "checkbox";
   noTextCb.checked = state.noText;
@@ -1364,8 +1371,12 @@ function renderWarnings(): void {
     const list = el("div", "warnings-list");
     for (const w of state.warnings) {
       const item = el("div", "warning-item");
-      item.textContent = `${shortPath(w.path)}: ${w.message}`;
-      item.title = `${w.path}: ${w.message}`;
+      const labelPath = w.archive_path?.length
+        ? `${shortPath(w.path)}!/${w.archive_path.join("!/")}`
+        : shortPath(w.path);
+      const fullPath = fileResultKey(w.path, w.archive_path);
+      item.textContent = `${labelPath}: ${w.message}`;
+      item.title = `${fullPath}: ${w.message}`;
       list.appendChild(item);
     }
     warningsBox.appendChild(list);
@@ -1549,12 +1560,43 @@ function renderSqlPopout(
   return popout;
 }
 
-function buildSqlAndOpenActions(
-  filePath: string,
-  format: DataFormat,
+function buildOpenMatchesButton(
+  group: FileResultGroup,
   table: string | null,
   matches: MatchEvent[],
-  truncated: boolean,
+  title: string
+): HTMLButtonElement {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "action-pill";
+  btn.textContent = "↗";
+  btn.title = title;
+  btn.addEventListener("click", () => {
+    vscode.postMessage({
+      type: "openFileMatches",
+      path: group.path,
+      ...(group.archivePath?.length ? { archivePath: group.archivePath } : {}),
+      format: group.format,
+      table,
+      matches,
+      truncated: group.truncated,
+      sqlMode: "exact",
+      searchMode: state.mode,
+      pattern: state.pattern,
+      whereColumn: state.whereColumn,
+      whereValue: state.whereValue,
+      useRegex: state.useRegex,
+      matchCase: state.matchCase,
+    });
+  });
+  return btn;
+}
+
+function buildSqlAndOpenActions(
+  group: FileResultGroup,
+  groupKey: string,
+  table: string | null,
+  matches: MatchEvent[],
   popoutKey: string
 ): HTMLElement {
   const actions = el("div", "file-actions");
@@ -1577,46 +1619,29 @@ function buildSqlAndOpenActions(
       state.openSqlPopoutFile = null;
     } else {
       state.openSqlPopoutKey = popoutKey;
-      state.openSqlPopoutFile = filePath;
+      state.openSqlPopoutFile = groupKey;
     }
-    if (prevFile && prevFile !== filePath) {
+    if (prevFile && prevFile !== groupKey) {
       renderOrUpdateFileGroup(prevFile);
     }
-    renderOrUpdateFileGroup(filePath);
+    renderOrUpdateFileGroup(groupKey);
   });
   actions.appendChild(sqlPopBtn);
 
-  const openAllBtn = document.createElement("button");
-  openAllBtn.type = "button";
-  openAllBtn.className = "action-pill";
-  openAllBtn.textContent = "↗";
-  openAllBtn.title = table
-    ? `Open matched rows in ${table}`
-    : "Open matched rows in data viewer";
-  openAllBtn.addEventListener("click", () => {
-    vscode.postMessage({
-      type: "openFileMatches",
-      path: filePath,
-      format,
+  actions.appendChild(
+    buildOpenMatchesButton(
+      group,
       table,
       matches,
-      truncated,
-      sqlMode: "exact",
-      searchMode: state.mode,
-      pattern: state.pattern,
-      whereColumn: state.whereColumn,
-      whereValue: state.whereValue,
-      useRegex: state.useRegex,
-      matchCase: state.matchCase,
-    });
-  });
-  actions.appendChild(openAllBtn);
+      table ? `Open matched rows in ${table}` : "Open matched rows in data viewer"
+    )
+  );
 
   return actions;
 }
 
-function renderOrUpdateFileGroup(filePath: string): void {
-  const group = state.files.get(filePath);
+function renderOrUpdateFileGroup(groupKey: string): void {
+  const group = state.files.get(groupKey);
   if (!group || group.matches.length === 0) return;
 
   // Clear empty-hint placeholder if present
@@ -1625,17 +1650,18 @@ function renderOrUpdateFileGroup(filePath: string): void {
   }
 
   let container = resultsEl.querySelector<HTMLElement>(
-    `[data-file="${CSS.escape(filePath)}"]`
+    `[data-file="${CSS.escape(groupKey)}"]`
   );
   if (!container) {
     container = el("div", "file-group");
-    container.dataset.file = filePath;
+    container.dataset.file = groupKey;
     resultsEl.appendChild(container);
   }
 
   container.replaceChildren();
 
   const caps = getFormatCapabilities(group.format);
+  const isArchive = Boolean(group.archivePath?.length);
   const hasTableGrouping = group.matches.some((m) => m.table !== null);
   const hasQueryableMatches = group.matches.some((m) => m.kind !== "metadata");
   const hasValueMatches = group.matches.some((m) => m.kind === "value");
@@ -1645,59 +1671,66 @@ function renderOrUpdateFileGroup(filePath: string): void {
   const header = document.createElement("button");
   header.type = "button";
   header.className = "file-header";
-  header.title = filePath;
+  header.title = groupKey;
+
+  let displayName = group.displayName ?? basename(group.path);
+  let displayDetail = group.displayDetail ?? dirnameLabel(group.path);
+  if (isArchive) {
+    const memberJoined = group.archivePath!.join("!/");
+    displayName = basename(memberJoined);
+    const memberDir = dirnameLabel(memberJoined);
+    displayDetail = memberDir
+      ? `${basename(group.path)}!/${memberDir}`
+      : `${basename(group.path)}!/`;
+  }
 
   const chevron = el("span", "chevron", group.collapsed ? "▸" : "▾");
-  const nameEl = el("span", "file-name", group.displayName ?? basename(filePath));
-  const dirEl = el("span", "file-dir", group.displayDetail ?? dirnameLabel(filePath));
+  const nameEl = el("span", "file-name", displayName);
+  const dirEl = el("span", "file-dir", displayDetail);
   header.append(chevron, nameEl, dirEl);
   header.addEventListener("click", () => {
     group.collapsed = !group.collapsed;
-    renderOrUpdateFileGroup(filePath);
+    renderOrUpdateFileGroup(groupKey);
     renderStatus();
   });
 
   let actions: HTMLElement;
   if (!hasTableGrouping && caps.duckdbQueryable && hasQueryableMatches) {
-    actions = buildSqlAndOpenActions(
-      group.path,
-      group.format,
-      null,
-      group.matches,
-      group.truncated,
-      group.path
-    );
+    if (isArchive) {
+      actions = el("div", "file-actions");
+      actions.appendChild(
+        buildOpenMatchesButton(
+          group,
+          null,
+          group.matches,
+          "Open archive member in data viewer"
+        )
+      );
+    } else {
+      actions = buildSqlAndOpenActions(
+        group,
+        groupKey,
+        null,
+        group.matches,
+        groupKey
+      );
+    }
   } else {
     actions = el("div", "file-actions");
     if (caps.duckdbQueryable) {
-      const openDbBtn = document.createElement("button");
-      openDbBtn.type = "button";
-      openDbBtn.className = "action-pill";
-      openDbBtn.textContent = "↗";
-      openDbBtn.title = "Open database in data viewer";
-      openDbBtn.addEventListener("click", () => {
-        const firstTable =
-          group.matches.find((m) => m.table !== null)?.table ?? null;
-        const firstTableMatches = firstTable
-          ? group.matches.filter((m) => m.table === firstTable)
-          : group.matches;
-        vscode.postMessage({
-          type: "openFileMatches",
-          path: group.path,
-          format: group.format,
-          table: firstTable,
-          matches: firstTableMatches,
-          truncated: group.truncated,
-          sqlMode: "exact",
-          searchMode: state.mode,
-          pattern: state.pattern,
-          whereColumn: state.whereColumn,
-          whereValue: state.whereValue,
-          useRegex: state.useRegex,
-          matchCase: state.matchCase,
-        });
-      });
-      actions.appendChild(openDbBtn);
+      const firstTable =
+        group.matches.find((m) => m.table !== null)?.table ?? null;
+      const firstTableMatches = firstTable
+        ? group.matches.filter((m) => m.table === firstTable)
+        : group.matches;
+      actions.appendChild(
+        buildOpenMatchesButton(
+          group,
+          firstTable,
+          firstTableMatches,
+          "Open database in data viewer"
+        )
+      );
     }
   }
 
@@ -1711,7 +1744,7 @@ function renderOrUpdateFileGroup(filePath: string): void {
   headerRow.append(header, actions, formatBadge, countBadge);
   container.appendChild(headerRow);
 
-  if (!hasTableGrouping && state.openSqlPopoutKey === group.path) {
+  if (!isArchive && !hasTableGrouping && state.openSqlPopoutKey === groupKey) {
     container.appendChild(
       renderSqlPopout(
         group.path,
@@ -1768,26 +1801,38 @@ function renderOrUpdateFileGroup(filePath: string): void {
         } else {
           group.collapsedTables.add(tableName);
         }
-        renderOrUpdateFileGroup(filePath);
+        renderOrUpdateFileGroup(groupKey);
         renderStatus();
       });
       tableHeader.appendChild(tableBtn);
 
       const tableHasQueryable = tableMatches.some((m) => m.kind !== "metadata");
       const tableHasValues = tableMatches.some((m) => m.kind === "value");
-      const popKey = `${group.path}::${tableName}`;
+      const popKey = `${groupKey}::${tableName}`;
 
       if (caps.duckdbQueryable && tableHasQueryable) {
-        tableHeader.appendChild(
-          buildSqlAndOpenActions(
-            group.path,
-            group.format,
-            tableName,
-            tableMatches,
-            group.truncated,
-            popKey
-          )
-        );
+        if (isArchive) {
+          const tActions = el("div", "file-actions");
+          tActions.appendChild(
+            buildOpenMatchesButton(
+              group,
+              tableName,
+              tableMatches,
+              `Open matched rows in ${tableName}`
+            )
+          );
+          tableHeader.appendChild(tActions);
+        } else {
+          tableHeader.appendChild(
+            buildSqlAndOpenActions(
+              group,
+              groupKey,
+              tableName,
+              tableMatches,
+              popKey
+            )
+          );
+        }
       }
 
       tableHeader.appendChild(
@@ -1795,7 +1840,7 @@ function renderOrUpdateFileGroup(filePath: string): void {
       );
       tableGroup.appendChild(tableHeader);
 
-      if (state.openSqlPopoutKey === popKey) {
+      if (!isArchive && state.openSqlPopoutKey === popKey) {
         tableGroup.appendChild(
           renderSqlPopout(
             group.path,
@@ -1827,6 +1872,8 @@ function renderMatchRow(match: MatchEvent, groupFormat: DataFormat): HTMLElement
   rowBtn.className = "match-row";
 
   const caps = getFormatCapabilities(groupFormat);
+  const isArchive = Boolean(match.archive_path?.length);
+  const archiveField = isArchive ? { archivePath: match.archive_path } : {};
 
   if (match.kind === "schema") {
     const colLabel = formatColumnLabel(match.column, match.field_path);
@@ -1844,6 +1891,7 @@ function renderMatchRow(match: MatchEvent, groupFormat: DataFormat): HTMLElement
         type: "openResult",
         target: {
           path: match.path,
+          ...archiveField,
           format: groupFormat,
           kind: "schema",
           table: match.table,
@@ -1869,6 +1917,7 @@ function renderMatchRow(match: MatchEvent, groupFormat: DataFormat): HTMLElement
         type: "openResult",
         target: {
           path: match.path,
+          ...archiveField,
           format: groupFormat,
           kind: "metadata",
           table: match.table,
@@ -1897,6 +1946,7 @@ function renderMatchRow(match: MatchEvent, groupFormat: DataFormat): HTMLElement
         type: "openResult",
         target: {
           path: match.path,
+          ...archiveField,
           format: groupFormat,
           kind: "value",
           table: match.table,
@@ -1921,7 +1971,7 @@ function renderMatchRow(match: MatchEvent, groupFormat: DataFormat): HTMLElement
 
   item.appendChild(rowBtn);
 
-  if (caps.duckdbQueryable && match.kind !== "metadata") {
+  if (caps.duckdbQueryable && match.kind !== "metadata" && !isArchive) {
     const sqlBtn = document.createElement("button");
     sqlBtn.type = "button";
     sqlBtn.className = "row-action-btn";

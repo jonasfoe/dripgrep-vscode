@@ -11,8 +11,10 @@ const require = createRequire(import.meta.url);
 const {
   DATA_SEARCH_SOURCE_PROTOCOL_VERSION,
   DATA_VIEWER_PROTOCOL_VERSION,
+  DEFAULT_FORMAT_SPECS,
   discoverSearchSources,
   discoverViewers,
+  fileResultKey,
   generateFileSql,
   generateMatchSql,
   getFormatCapabilities,
@@ -730,4 +732,25 @@ test("generateFileSql emits plain SELECT * for empty-pattern schema browse and p
       `FROM "Employee"\n` +
       `LIMIT 100;`
   );
+});
+
+test("fileResultKey separates multi-member archive hits and fallback specs include .zst", () => {
+  assert.equal(fileResultKey("/tmp/users.parquet"), "/tmp/users.parquet");
+  assert.equal(
+    fileResultKey("/tmp/bundle.zip", ["a/one.csv"]),
+    "/tmp/bundle.zip!/a/one.csv"
+  );
+  assert.notEqual(
+    fileResultKey("/tmp/bundle.zip", ["a/one.csv"]),
+    fileResultKey("/tmp/bundle.zip", ["b/two.csv"])
+  );
+
+  const byId = Object.fromEntries(
+    DEFAULT_FORMAT_SPECS.map((s) => [s.id, s.extensions])
+  );
+  assert.ok(byId.csv.includes(".csv.zst"));
+  assert.ok(byId.tsv.includes(".tsv.zst"));
+  assert.ok(byId.jsonl.includes(".jsonl.zst"));
+  assert.ok(byId.jsonl.includes(".ndjson.zst"));
+  assert.ok(byId.json.includes(".json.zst"));
 });

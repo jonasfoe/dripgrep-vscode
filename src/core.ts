@@ -27,6 +27,7 @@ export {
 export {
   DATA_VIEWER_PROTOCOL_VERSION,
   discoverViewers,
+  fileResultKey,
   inferArchiveType,
   resolveViewer,
 } from "./viewerProtocol";

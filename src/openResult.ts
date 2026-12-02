@@ -1,3 +1,4 @@
+import * as path from "path";
 import * as vscode from "vscode";
 import { getFormatCapabilities } from "./capabilities";
 import { normalizeResourcePath } from "./searchRoots";
@@ -68,6 +69,19 @@ export async function openDataTarget(
     );
     if (choice) {
       await vscode.commands.executeCommand("extension.open", "dripgrep.dripview");
+    }
+    return;
+  }
+
+  if (archiveType) {
+    const archiveName = path.basename(filePath);
+    const memberLabel = (target.archivePath ?? []).join("!/");
+    const choice = await vscode.window.showInformationMessage(
+      `Archive member "${archiveName}!/${memberLabel}" cannot be opened directly (no archive-capable viewer installed).`,
+      "Reveal Archive"
+    );
+    if (choice === "Reveal Archive") {
+      await vscode.commands.executeCommand("revealFileInOS", uri);
     }
     return;
   }

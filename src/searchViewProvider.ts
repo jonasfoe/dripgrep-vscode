@@ -372,8 +372,9 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
 
       case "openResult": {
         const t = msg.target;
+        const isArchive = Boolean(t.archivePath?.length);
         let sql: string | undefined;
-        if (t.kind === "value" && t.row !== undefined && t.column) {
+        if (!isArchive && t.kind === "value" && t.row !== undefined && t.column) {
           const match: MatchEvent = {
             type: "match",
             path: t.path,
@@ -391,7 +392,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
             table: t.table,
             match,
           })?.sql;
-        } else if (t.kind === "schema" && t.column) {
+        } else if (!isArchive && t.kind === "schema" && t.column) {
           const match: MatchEvent = {
             type: "match",
             path: t.path,
@@ -419,6 +420,9 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
         const dataTarget: DataTargetV1 = {
           version: 1,
           kind: t.kind,
+          ...(isArchive
+            ? { archivePath: t.archivePath, innerFormat: t.format }
+            : {}),
           table: t.table ?? undefined,
           row: t.row,
           column: t.column,
@@ -443,6 +447,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       }
 
       case "openFileMatches": {
+        const isArchive = Boolean(msg.archivePath?.length);
         const valueMatches = msg.matches.filter(
           (m): m is Extract<MatchEvent, { kind: "value" }> => m.kind === "value"
         );
@@ -466,6 +471,9 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
           const dataTarget: DataTargetV1 = {
             version: 1,
             kind: "schema",
+            ...(isArchive
+              ? { archivePath: msg.archivePath, innerFormat: msg.format }
+              : {}),
             table: effectiveTable,
           };
           await openDataTarget(
@@ -478,19 +486,21 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
         }
 
         const sqlMode = msg.sqlMode ?? "exact";
-        const sqlRes = generateFileSql({
-          path: msg.path,
-          format: msg.format,
-          table: effectiveTable,
-          matches: msg.matches,
-          truncated: msg.truncated,
-          pattern: msg.pattern,
-          useRegex: msg.useRegex,
-          matchCase: msg.matchCase,
-          mode: sqlMode,
-          searchMode: msg.searchMode,
-          whereValue: msg.whereValue,
-        });
+        const sqlRes = isArchive
+          ? undefined
+          : generateFileSql({
+              path: msg.path,
+              format: msg.format,
+              table: effectiveTable,
+              matches: msg.matches,
+              truncated: msg.truncated,
+              pattern: msg.pattern,
+              useRegex: msg.useRegex,
+              matchCase: msg.matchCase,
+              mode: sqlMode,
+              searchMode: msg.searchMode,
+              whereValue: msg.whereValue,
+            });
 
         if (sqlRes?.approximate && sqlRes.warning) {
           void vscode.window.showWarningMessage(sqlRes.warning);
@@ -514,6 +524,9 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
         const dataTarget: DataTargetV1 = {
           version: 1,
           kind: rows.length > 0 ? "value" : "schema",
+          ...(isArchive
+            ? { archivePath: msg.archivePath, innerFormat: msg.format }
+            : {}),
           table: effectiveTable,
           rows:
             sqlMode === "exact" && rows.length > 0 ? rows : undefined,
@@ -538,6 +551,12 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       }
 
       case "copySql": {
+        if (msg.archivePath?.length) {
+          void vscode.window.showInformationMessage(
+            "DuckDB SQL is not available for archive members yet."
+          );
+          break;
+        }
         const sqlRes =
           msg.scope === "match" && msg.matches.length === 1
             ? generateMatchSql({

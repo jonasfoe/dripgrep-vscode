@@ -47,7 +47,7 @@
 
 ## Features
 
-- **Broad format compatibility** — Searches Parquet, Arrow/Feather, DuckDB (`.duckdb`, `.ddb`, `.db`), SQLite (`.sqlite`, `.sqlite3`, `.db`), Excel (`.xlsx`), CSV, TSV, JSONL/NDJSON, and opt-in JSON (including `.csv.gz`, `.tsv.gz`, `.jsonl.gz`, `.ndjson.gz`, `.json.gz`)
+- **Broad format compatibility** — Searches Parquet, Arrow/Feather, DuckDB (`.duckdb`, `.ddb`, `.db`), SQLite (`.sqlite`, `.sqlite3`, `.db`), Excel (`.xlsx`), CSV, TSV, JSONL/NDJSON, opt-in JSON (including `.gz` and `.zst` compressed streams), plus uncompressed archives (`.tar`, `Stored` `.zip`, `.mzpeak`) by default
 - **Schema, values, and metadata together** — Inspects column names (including nested `Struct`/`List`/`Map` paths), UTF-8 cell values, and file metadata (`[meta]`) in one search, with `All` / `Schema` (supports empty / `.` browse-all) / `Values` / `Meta` scope pills and collapsible `File → Table → Matches` grouping
 - **Dedicated Data Search sidebar** — `Ctrl+Shift+F`-style Activity Bar view (`Ctrl+Shift+Alt+F` / `Cmd+Shift+Alt+F`) with live results, regex (`.*`), case-sensitivity (`Aa`), a dynamic **`Formats ▾`** checkbox popout (`--no-text`, format include/exclude), and a collapsible **`⋯`** filters panel (`-c` columns, folder/path filters, `-m` match cap, `--all-types`, and `.gitignore` opt-in)
 - **Typed `Col : Value` tracing** — Split `Col : Value` (`--where`) mode to trace IDs, foreign keys, and exact values across mixed numeric, boolean, and string columns
