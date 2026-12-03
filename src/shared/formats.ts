@@ -15,6 +15,14 @@ export const DEFAULT_FORMAT_SPECS: readonly FormatSpec[] = [
     defaultEnabled: true,
   },
   {
+    id: "vortex",
+    label: "Vortex",
+    aliases: ["vtx"],
+    extensions: [".vortex"],
+    hasPlainText: false,
+    defaultEnabled: true,
+  },
+  {
     id: "arrow_ipc",
     label: "Arrow / IPC",
     aliases: ["arrow", "feather", "ipc"],

@@ -80,6 +80,8 @@ function buildSourceClause(
           ? `read_parquet(${escaped}, file_row_number = true)`
           : `read_parquet(${escaped})`,
       };
+    case "vortex":
+      return { header: "", from: `read_vortex(${escaped})` };
     case "arrow_ipc":
       return { header: "", from: `read_arrow(${escaped})` };
     case "csv":

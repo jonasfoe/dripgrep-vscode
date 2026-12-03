@@ -35,6 +35,11 @@ This product includes software from the compact-thrift project (Apache 2.0)
 * **License:** MIT License
 * **Copyright:** Copyright (c) 2018-2026 Stichting DuckDB Foundation / DuckDB Contributors
 
+## Vortex (`vortex`)
+
+* **License:** Apache License, Version 2.0
+* **Copyright:** Copyright the Vortex contributors
+
 ## `ripgrep` Ecosystem Crates (`ignore`, `globset`, `csv`)
 
 * **License:** Unlicense OR MIT

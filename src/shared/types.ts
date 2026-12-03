@@ -4,6 +4,7 @@ export type { DbProviderStatus, DbSourceConnectionInfo } from "../dbSourceProtoc
 
 export type DataFormat =
   | "parquet"
+  | "vortex"
   | "arrow_ipc"
   | "duckdb"
   | "csv"

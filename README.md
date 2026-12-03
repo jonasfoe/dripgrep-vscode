@@ -47,7 +47,7 @@
 
 ## Features
 
-- **Broad format compatibility** — Searches Parquet, Arrow/Feather, DuckDB (`.duckdb`, `.ddb`, `.db`), SQLite (`.sqlite`, `.sqlite3`, `.db`), Excel (`.xlsx`), CSV, TSV, JSONL/NDJSON, opt-in JSON (including `.gz` and `.zst` compressed streams), plus uncompressed archives (`.tar`, `Stored` `.zip`, `.mzpeak`) by default
+- **Broad format compatibility** — Searches Parquet, Vortex (`.vortex`), Arrow/Feather, DuckDB (`.duckdb`, `.ddb`, `.db`), SQLite (`.sqlite`, `.sqlite3`, `.db`), Excel (`.xlsx`), CSV, TSV, JSONL/NDJSON, opt-in JSON (including `.gz` and `.zst` compressed streams), plus uncompressed archives (`.tar`, `Stored` `.zip`, `.mzpeak`) by default
 - **Schema, values, and metadata together** — Inspects column names (including nested `Struct`/`List`/`Map` paths), UTF-8 cell values, and file metadata (`[meta]`) in one search, with `All` / `Schema` (supports empty / `.` browse-all) / `Values` / `Meta` scope pills and collapsible `File → Table → Matches` grouping
 - **Dedicated Data Search sidebar** — `Ctrl+Shift+F`-style Activity Bar view (`Ctrl+Shift+Alt+F` / `Cmd+Shift+Alt+F`) with live results, regex (`.*`), case-sensitivity (`Aa`), a dynamic **`Formats ▾`** checkbox popout (`--no-text`, format include/exclude), and a collapsible **`⋯`** filters panel (`-c` columns, folder/path filters, `-m` match cap, `--all-types`, and `.gitignore` opt-in)
 - **Typed `Col : Value` tracing** — Split `Col : Value` (`--where`) mode to trace IDs, foreign keys, and exact values across mixed numeric, boolean, and string columns
@@ -88,7 +88,7 @@ If you prefer software developed strictly without AI assistance, this probably i
 ## Acknowledgments & Licenses
 
 - **[ripgrep](https://github.com/BurntSushi/ripgrep)** (Andrew Gallant / BurntSushi) — Search UX and CLI inspiration.
-- **[dripgrep](https://github.com/jonasfoe/dripgrep)** — Native Rust search engine powering this extension (built on Apache Arrow®, Apache Parquet®, DuckDB, SQLite, and `calamine`).
+- **[dripgrep](https://github.com/jonasfoe/dripgrep)** — Native Rust search engine powering this extension (built on Apache Arrow®, Apache Parquet®, Vortex, DuckDB, SQLite, and `calamine`).
 - **[DripView](https://github.com/jonasfoe/dripview)** & **[DripDB](https://github.com/jonasfoe/dripgrep-vscode-db)** — Companion data viewer and MySQL / PostgreSQL connection provider.
 
 MIT — see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

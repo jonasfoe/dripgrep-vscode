@@ -7,6 +7,7 @@ export interface FormatCapabilities {
 
 const FORMAT_CAPABILITIES: Record<string, FormatCapabilities> = {
   parquet: { duckdbQueryable: true, label: "parquet" },
+  vortex: { duckdbQueryable: true, label: "vortex" },
   arrow_ipc: { duckdbQueryable: true, label: "arrow" },
   duckdb: { duckdbQueryable: true, label: "duckdb" },
   csv: { duckdbQueryable: true, label: "csv" },
