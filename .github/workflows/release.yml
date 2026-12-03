@@ -256,6 +256,26 @@ jobs:
           chmod +x "bin/${{ matrix.bin_name }}" || true
           rm -rf _dripgrep
 
+      - name: Verify Windows binary Authenticode signature
+        if: matrix.target == 'win32-x64'
+        shell: pwsh
+        env:
+          PREBUILT: ${{ steps.download_prebuilt.outputs.prebuilt }}
+          REQUIRE_SIGNED: ${{ vars.REQUIRE_SIGNED_WINDOWS_BINARY }}
+        run: |
+          $sig = Get-AuthenticodeSignature -FilePath "bin/dripgrep.exe"
+          Write-Host "Authenticode status: $($sig.Status)"
+          Write-Host "Signer: $($sig.SignerCertificate.Subject)"
+          Write-Host "Timestamp: $($sig.TimeStamperCertificate.Subject)"
+          Write-Host "Prebuilt asset: $env:PREBUILT"
+          if ($env:REQUIRE_SIGNED -eq "true" -and $env:PREBUILT -eq "true" -and $sig.Status -ne "Valid") {
+            Write-Error "::error::Expected Valid Authenticode signature on prebuilt bin/dripgrep.exe (got '$($sig.Status)')."
+            exit 1
+          }
+          if ($sig.Status -ne "Valid") {
+            Write-Host "::notice::bin/dripgrep.exe is currently unsigned or not publicly trusted (status: $($sig.Status)). Set repository variable REQUIRE_SIGNED_WINDOWS_BINARY=true once SignPath Foundation signing is active."
+          }
+
       - uses: actions/setup-node@v6
         with:
           node-version: "22"
