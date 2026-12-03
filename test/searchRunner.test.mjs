@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -16,6 +17,7 @@ const {
   computeFormatFilters,
   DEFAULT_FORMAT_SPECS,
   expandOneLayer,
+  formatSpawnError,
   getTreeFoldCapabilities,
   querySupportedFormats,
   resolveBinary,
@@ -669,4 +671,70 @@ test("SearchRunner streams chunked NDJSON, captures stderr errors, and cancels v
 
   assert.equal(cancelDone.cancelled, true);
   runner.dispose();
+});
+
+test("formatSpawnError explains Windows policy/antivirus EPERM and POSIX EACCES", () => {
+  const winEperm = Object.assign(new Error("spawn EPERM"), { code: "EPERM" });
+  const winMsg = formatSpawnError("C:\\Users\\JF\\.vscode\\dripgrep.exe", winEperm, "win32");
+  assert.match(winMsg, /^Failed to spawn C:\\Users\\JF\\\.vscode\\dripgrep\.exe: spawn EPERM\n/);
+  assert.match(winMsg, /AppLocker\/WDAC/);
+  assert.match(winMsg, /dripgrep\.binaryPath/);
+  assert.match(winMsg, /Remote\/WSL/);
+  assert.match(winMsg, /Formats ▾/);
+
+  // Message-only fallback without .code
+  const winMsgFallback = formatSpawnError("dripgrep.exe", new Error("spawn EPERM"), "win32");
+  assert.match(winMsgFallback, /AppLocker\/WDAC/);
+
+  const winEacces = Object.assign(new Error("spawn EACCES"), { code: "EACCES" });
+  assert.match(formatSpawnError("dripgrep.exe", winEacces, "win32"), /AppLocker\/WDAC/);
+
+  for (const posixPlatform of ["linux", "darwin"]) {
+    const posixEacces = Object.assign(new Error("spawn EACCES"), { code: "EACCES" });
+    const posixMsg = formatSpawnError("/usr/local/bin/dripgrep", posixEacces, posixPlatform);
+    assert.match(posixMsg, /chmod \+x/);
+    assert.match(posixMsg, /dripgrep\.binaryPath/);
+    assert.doesNotMatch(posixMsg, /AppLocker/);
+
+    const posixEperm = Object.assign(new Error("spawn EPERM"), { code: "EPERM" });
+    assert.match(formatSpawnError("/usr/local/bin/dripgrep", posixEperm, posixPlatform), /chmod \+x/);
+  }
+
+  const enoent = Object.assign(new Error("spawn dripgrep ENOENT"), { code: "ENOENT" });
+  assert.equal(
+    formatSpawnError("dripgrep", enoent, "win32"),
+    "Failed to spawn dripgrep: spawn dripgrep ENOENT"
+  );
+});
+
+test("SearchRunner formats EACCES from child error event on non-executable file", async (t) => {
+  if (process.platform === "win32" || process.getuid?.() === 0) {
+    t.skip("Non-executable mode 0644 EACCES check applies only to non-root POSIX");
+    return;
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "dripgrep-eacces-"));
+  const fakeBin = path.join(tmpDir, "dripgrep-noexec");
+  fs.writeFileSync(fakeBin, "#!/bin/sh\nexit 0\n", { mode: 0o644 });
+  fs.chmodSync(fakeBin, 0o644);
+
+  const runner = new SearchRunner();
+  try {
+    const errMessage = await new Promise((resolve, reject) => {
+      runner.start(fakeBin, ["--version"], 201, {
+        onEvents() {},
+        onDone: (res) =>
+          reject(new Error(`Expected spawn error, got onDone(${JSON.stringify(res)})`)),
+        onError: (_id, msg) => resolve(msg),
+      });
+    });
+
+    assert.match(errMessage, /^Failed to spawn /);
+    assert.match(errMessage, /EACCES/);
+    assert.match(errMessage, /chmod \+x/);
+    assert.match(errMessage, /dripgrep\.binaryPath/);
+  } finally {
+    runner.dispose();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

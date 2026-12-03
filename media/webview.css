@@ -443,6 +443,7 @@ body {
   border-radius: 3px;
   font-size: 12px;
   word-break: break-word;
+  white-space: pre-line;
 }
 
 .banner.error {
