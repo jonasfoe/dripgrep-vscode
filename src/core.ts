@@ -1,5 +1,10 @@
 export { resolveBinary } from "./binaryResolver";
-export { buildArgs, querySupportedFormats, SearchRunner } from "./searchRunner";
+export {
+  buildArgs,
+  formatSpawnError,
+  querySupportedFormats,
+  SearchRunner,
+} from "./searchRunner";
 export {
   normalizeResourcePath,
   normalizeSearchEventPath,

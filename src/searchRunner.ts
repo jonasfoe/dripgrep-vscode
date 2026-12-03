@@ -134,6 +134,38 @@ export interface SearchRunCallbacks {
   onError: (searchId: number, message: string) => void;
 }
 
+/**
+ * Format a process spawn error with actionable guidance for permission blocks
+ * (such as Windows AppLocker/WDAC/antivirus `EPERM` or POSIX missing `+x`).
+ */
+export function formatSpawnError(
+  command: string,
+  err: unknown,
+  platform: NodeJS.Platform = process.platform
+): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  const code =
+    typeof err === "object" && err !== null && "code" in err
+      ? typeof (err as NodeJS.ErrnoException).code === "string"
+        ? (err as NodeJS.ErrnoException).code
+        : undefined
+      : undefined;
+
+  const base = `Failed to spawn ${command}: ${msg}`;
+  const isPermissionError =
+    code === "EPERM" || code === "EACCES" || /\b(EPERM|EACCES)\b/.test(msg);
+
+  if (!isPermissionError) {
+    return base;
+  }
+
+  if (platform === "win32") {
+    return `${base}\nWindows security policy (AppLocker/WDAC) or antivirus may be blocking the bundled unsigned binary. Try placing dripgrep.exe in an allowlisted folder and setting \`dripgrep.binaryPath\`, running via VS Code Remote/WSL, or unchecking local formats in Formats ▾ for live DB search only.`;
+  }
+
+  return `${base}\nCheck execute permissions (\`chmod +x\`) or security policies for this binary, or set \`dripgrep.binaryPath\` in Settings.`;
+}
+
 const FLUSH_INTERVAL_MS = 25;
 const FLUSH_BATCH_SIZE = 50;
 
@@ -166,8 +198,7 @@ export class SearchRunner {
         stdio: ["ignore", "pipe", "pipe"],
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      callbacks.onError(searchId, `Failed to spawn ${command}: ${msg}`);
+      callbacks.onError(searchId, formatSpawnError(command, err));
       return;
     }
 
@@ -252,7 +283,7 @@ export class SearchRunner {
         });
         return;
       }
-      callbacks.onError(searchId, err.message);
+      callbacks.onError(searchId, formatSpawnError(command, err));
     });
 
     child.on("close", (code: number | null) => {

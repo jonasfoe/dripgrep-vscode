@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Actionable spawn permission errors:** When launching `dripgrep` fails with `EPERM`/`EACCES`, the Data Search error banner now explains likely Windows AppLocker/WDAC or antivirus blocks on the bundled unsigned binary (or execute-permission issues on POSIX) and points to `dripgrep.binaryPath`, VS Code Remote/WSL, or live-DB-only search.
+
 ## [0.1.3] - 2026-12-02
 
 ### Added
