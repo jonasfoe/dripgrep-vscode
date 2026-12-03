@@ -17,7 +17,9 @@ const {
   computeFormatFilters,
   DEFAULT_FORMAT_SPECS,
   expandOneLayer,
+  formatSignalTerminationError,
   formatSpawnError,
+  formatUnexpectedExitError,
   getTreeFoldCapabilities,
   querySupportedFormats,
   resolveBinary,
@@ -689,16 +691,26 @@ test("formatSpawnError explains Windows policy/antivirus EPERM and POSIX EACCES"
   const winEacces = Object.assign(new Error("spawn EACCES"), { code: "EACCES" });
   assert.match(formatSpawnError("dripgrep.exe", winEacces, "win32"), /AppLocker\/WDAC/);
 
-  for (const posixPlatform of ["linux", "darwin"]) {
-    const posixEacces = Object.assign(new Error("spawn EACCES"), { code: "EACCES" });
-    const posixMsg = formatSpawnError("/usr/local/bin/dripgrep", posixEacces, posixPlatform);
-    assert.match(posixMsg, /chmod \+x/);
-    assert.match(posixMsg, /dripgrep\.binaryPath/);
-    assert.doesNotMatch(posixMsg, /AppLocker/);
+  const linuxEacces = Object.assign(new Error("spawn EACCES"), { code: "EACCES" });
+  const linuxMsg = formatSpawnError("/usr/local/bin/dripgrep", linuxEacces, "linux");
+  assert.match(linuxMsg, /chmod \+x/);
+  assert.match(linuxMsg, /dripgrep\.binaryPath/);
+  assert.doesNotMatch(linuxMsg, /AppLocker/);
+  assert.doesNotMatch(linuxMsg, /Gatekeeper/);
 
-    const posixEperm = Object.assign(new Error("spawn EPERM"), { code: "EPERM" });
-    assert.match(formatSpawnError("/usr/local/bin/dripgrep", posixEperm, posixPlatform), /chmod \+x/);
-  }
+  const linuxEperm = Object.assign(new Error("spawn EPERM"), { code: "EPERM" });
+  assert.match(formatSpawnError("/usr/local/bin/dripgrep", linuxEperm, "linux"), /chmod \+x/);
+
+  const darwinEacces = Object.assign(new Error("spawn EACCES"), { code: "EACCES" });
+  const darwinMsg = formatSpawnError("/usr/local/bin/dripgrep", darwinEacces, "darwin");
+  assert.match(darwinMsg, /Gatekeeper/);
+  assert.match(darwinMsg, /xattr -d com\.apple\.quarantine/);
+  assert.match(darwinMsg, /Privacy & Security/);
+  assert.match(darwinMsg, /dripgrep\.binaryPath/);
+  assert.doesNotMatch(darwinMsg, /AppLocker/);
+
+  const darwinEperm = Object.assign(new Error("spawn EPERM"), { code: "EPERM" });
+  assert.match(formatSpawnError("/usr/local/bin/dripgrep", darwinEperm, "darwin"), /Gatekeeper/);
 
   const enoent = Object.assign(new Error("spawn dripgrep ENOENT"), { code: "ENOENT" });
   assert.equal(
@@ -736,5 +748,78 @@ test("SearchRunner formats EACCES from child error event on non-executable file"
   } finally {
     runner.dispose();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("formatSignalTerminationError and formatUnexpectedExitError surface platform hints", () => {
+  const darwinSigkill = formatSignalTerminationError("/path/dripgrep", "SIGKILL", "", "darwin");
+  assert.match(darwinSigkill, /^\/path\/dripgrep was terminated by signal SIGKILL\.\n/);
+  assert.match(darwinSigkill, /Gatekeeper/);
+  assert.match(darwinSigkill, /AMFI/);
+  assert.match(darwinSigkill, /xattr -d com\.apple\.quarantine/);
+  assert.match(darwinSigkill, /Privacy & Security/);
+
+  const linuxSigkill = formatSignalTerminationError("/path/dripgrep", "SIGKILL", "", "linux");
+  assert.match(linuxSigkill, /out-of-memory killer|security policy/);
+  assert.doesNotMatch(linuxSigkill, /Gatekeeper/);
+
+  const sigsegv = formatSignalTerminationError("/path/dripgrep", "SIGSEGV", "core dumped", "darwin");
+  assert.equal(sigsegv, "core dumped\n/path/dripgrep was terminated by signal SIGSEGV.");
+
+  const winNtstatus = formatUnexpectedExitError("dripgrep.exe", 0xc0000005, "", "win32");
+  assert.match(winNtstatus, /^dripgrep\.exe exited unexpectedly with code 3221225477\.\n/);
+  assert.match(winNtstatus, /Windows antivirus, security policy, or a missing runtime DLL/);
+
+  const winNegNtstatus = formatUnexpectedExitError("dripgrep.exe", -1073741515, "dll err", "win32");
+  assert.match(winNegNtstatus, /^dll err\ndripgrep\.exe exited unexpectedly with code -1073741515\.\n/);
+  assert.match(winNegNtstatus, /dripgrep\.binaryPath/);
+
+  const genericExit = formatUnexpectedExitError("/path/dripgrep", 126, "", "linux");
+  assert.equal(genericExit, "/path/dripgrep exited unexpectedly with code 126.");
+});
+
+test("SearchRunner surfaces onError on SIGKILL termination", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX SIGKILL test does not apply on win32");
+    return;
+  }
+
+  const runner = new SearchRunner();
+  try {
+    const errMessage = await new Promise((resolve, reject) => {
+      runner.start(
+        process.execPath,
+        ["-e", "process.kill(process.pid, 'SIGKILL');"],
+        202,
+        {
+          onEvents() {},
+          onDone: (res) =>
+            reject(new Error(`Expected signal error, got onDone(${JSON.stringify(res)})`)),
+          onError: (_id, msg) => resolve(msg),
+        }
+      );
+    });
+
+    assert.match(errMessage, /terminated by signal SIGKILL/);
+  } finally {
+    runner.dispose();
+  }
+});
+
+test("SearchRunner surfaces onError on unexpected non-zero exit code", async () => {
+  const runner = new SearchRunner();
+  try {
+    const errMessage = await new Promise((resolve, reject) => {
+      runner.start(process.execPath, ["-e", "process.exit(126);"], 203, {
+        onEvents() {},
+        onDone: (res) =>
+          reject(new Error(`Expected unexpected exit error, got onDone(${JSON.stringify(res)})`)),
+        onError: (_id, msg) => resolve(msg),
+      });
+    });
+
+    assert.match(errMessage, /exited unexpectedly with code 126/);
+  } finally {
+    runner.dispose();
   }
 });

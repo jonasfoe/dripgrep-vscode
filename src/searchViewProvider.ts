@@ -829,8 +829,12 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
 
     const anyCancelled = results.some((r) => r.cancelled);
     const errors = results
-      .filter((r) => r.exitCode === 2 && r.stderr)
-      .map((r) => r.stderr);
+      .filter((r) => !r.cancelled && r.exitCode !== 0 && r.exitCode !== 1)
+      .map(
+        (r) =>
+          r.stderr ||
+          `Search process exited unexpectedly with code ${r.exitCode ?? "unknown"}.`
+      );
 
     this.postMessage({
       type: "searchFinished",

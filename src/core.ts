@@ -1,7 +1,9 @@
 export { resolveBinary } from "./binaryResolver";
 export {
   buildArgs,
+  formatSignalTerminationError,
   formatSpawnError,
+  formatUnexpectedExitError,
   querySupportedFormats,
   SearchRunner,
 } from "./searchRunner";

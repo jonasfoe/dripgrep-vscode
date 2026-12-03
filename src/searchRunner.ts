@@ -136,7 +136,7 @@ export interface SearchRunCallbacks {
 
 /**
  * Format a process spawn error with actionable guidance for permission blocks
- * (such as Windows AppLocker/WDAC/antivirus `EPERM` or POSIX missing `+x`).
+ * (such as Windows AppLocker/WDAC/antivirus `EPERM`, macOS Gatekeeper, or POSIX missing `+x`).
  */
 export function formatSpawnError(
   command: string,
@@ -163,7 +163,58 @@ export function formatSpawnError(
     return `${base}\nWindows security policy (AppLocker/WDAC) or antivirus may be blocking the bundled unsigned binary. Try placing dripgrep.exe in an allowlisted folder and setting \`dripgrep.binaryPath\`, running via VS Code Remote/WSL, or unchecking local formats in Formats ▾ for live DB search only.`;
   }
 
+  if (platform === "darwin") {
+    return `${base}\nmacOS Gatekeeper, security policies, or missing execute permissions may be blocking the bundled unsigned binary. Try clearing quarantine (\`xattr -d com.apple.quarantine\`) or checking \`chmod +x\`, allowing it in System Settings → Privacy & Security, setting \`dripgrep.binaryPath\`, or unchecking local formats in Formats ▾ for live DB search only.`;
+  }
+
   return `${base}\nCheck execute permissions (\`chmod +x\`) or security policies for this binary, or set \`dripgrep.binaryPath\` in Settings.`;
+}
+
+function prefixStderr(base: string, stderr?: string): string {
+  const trimmed = stderr?.trim();
+  return trimmed ? `${trimmed}\n${base}` : base;
+}
+
+/**
+ * Format a signal-terminated child process error with actionable guidance for
+ * OS-level kills such as macOS Gatekeeper/AMFI `SIGKILL`.
+ */
+export function formatSignalTerminationError(
+  command: string,
+  signal: NodeJS.Signals,
+  stderr?: string,
+  platform: NodeJS.Platform = process.platform
+): string {
+  const base = prefixStderr(`${command} was terminated by signal ${signal}.`, stderr);
+
+  if (platform === "darwin" && signal === "SIGKILL") {
+    return `${base}\nmacOS Gatekeeper or code-signature enforcement (AMFI) may have killed the bundled unsigned binary. Try clearing quarantine (\`xattr -d com.apple.quarantine\`), allowing it in System Settings → Privacy & Security, setting \`dripgrep.binaryPath\`, or unchecking local formats in Formats ▾ for live DB search only.`;
+  }
+
+  if (signal === "SIGKILL") {
+    return `${base}\nThe OS, a security policy, or an out-of-memory killer may have terminated the process. Check system logs, or set \`dripgrep.binaryPath\` in Settings.`;
+  }
+
+  return base;
+}
+
+/**
+ * Format an unexpected non-zero exit code error (excluding standard search
+ * exit codes 0, 1, and stderr-reported 2) with platform-specific hints.
+ */
+export function formatUnexpectedExitError(
+  command: string,
+  code: number,
+  stderr?: string,
+  platform: NodeJS.Platform = process.platform
+): string {
+  const base = prefixStderr(`${command} exited unexpectedly with code ${code}.`, stderr);
+
+  if (platform === "win32" && (code < 0 || code >= 0xc0000000)) {
+    return `${base}\nWindows antivirus, security policy, or a missing runtime DLL may have blocked the bundled binary. Try placing dripgrep.exe in an allowlisted folder and setting \`dripgrep.binaryPath\`, running via VS Code Remote/WSL, or unchecking local formats in Formats ▾ for live DB search only.`;
+  }
+
+  return base;
 }
 
 const FLUSH_INTERVAL_MS = 25;
@@ -286,7 +337,7 @@ export class SearchRunner {
       callbacks.onError(searchId, formatSpawnError(command, err));
     });
 
-    child.on("close", (code: number | null) => {
+    child.on("close", (code: number | null, signal: NodeJS.Signals | null) => {
       if (settled) return;
       settled = true;
       if (this.activeChild === child) {
@@ -299,12 +350,27 @@ export class SearchRunner {
         stdoutBuffer = "";
       }
       flush();
+      const trimmedStderr = stderrBuffer.trim();
+      if (!cancelled && signal) {
+        callbacks.onError(
+          searchId,
+          formatSignalTerminationError(command, signal, trimmedStderr)
+        );
+        return;
+      }
+      if (!cancelled && code !== null && code !== 0 && code !== 1 && (code !== 2 || !trimmedStderr)) {
+        callbacks.onError(
+          searchId,
+          formatUnexpectedExitError(command, code, trimmedStderr)
+        );
+        return;
+      }
       callbacks.onDone({
         searchId,
         exitCode: code,
         durationMs: Date.now() - startedAt,
         cancelled,
-        stderr: stderrBuffer.trim(),
+        stderr: trimmedStderr,
       });
     });
   }
