@@ -2,7 +2,7 @@
   "name": "dripgrep",
   "displayName": "DripGrep — Data Search",
   "description": "Fast regex and schema search across Parquet, Arrow/Feather, and structured data files, powered by dripgrep",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "publisher": "dripgrep",
   "license": "MIT",
   "icon": "images/icon.png",

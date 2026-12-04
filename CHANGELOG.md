@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-04
+
 ### Changed
 - **Bundled `dripgrep v0.3.1`:** Ships the `dripgrep v0.3.1` search engine with the bundled SQLite security update (`CVE-2026-119375` / `RUSTSEC-2026-0459` via `rusqlite 0.43.0`).
 - **Actionable binary execution & permission errors:** When launching or running `dripgrep` fails due to `EPERM`/`EACCES`, OS signal termination (such as macOS Gatekeeper/AMFI `SIGKILL`), or an unexpected exit code, the Data Search error banner now surfaces platform-specific guidance (Windows AppLocker/WDAC/antivirus, macOS Gatekeeper quarantine / Privacy & Security, or POSIX execute permissions) and points to `dripgrep.binaryPath`, VS Code Remote/WSL, or live-DB-only search.
