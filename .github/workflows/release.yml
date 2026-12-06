@@ -91,11 +91,11 @@ jobs:
           import json, os
 
           full = [
-              {"target": "linux-x64", "os": "ubuntu-latest", "bin_name": "dripgrep"},
-              {"target": "linux-arm64", "os": "ubuntu-24.04-arm", "bin_name": "dripgrep"},
-              {"target": "darwin-arm64", "os": "macos-15", "bin_name": "dripgrep"},
-              {"target": "darwin-x64", "os": "macos-15-intel", "bin_name": "dripgrep"},
-              {"target": "win32-x64", "os": "windows-latest", "bin_name": "dripgrep.exe"},
+              {"target": "linux-x64", "maturin_target": "x86_64", "os": "ubuntu-latest", "manylinux": "2_28", "bin_name": "dripgrep"},
+              {"target": "linux-arm64", "maturin_target": "aarch64", "os": "ubuntu-24.04-arm", "manylinux": "2_28", "bin_name": "dripgrep"},
+              {"target": "darwin-arm64", "maturin_target": "aarch64", "os": "macos-15", "manylinux": "", "bin_name": "dripgrep"},
+              {"target": "darwin-x64", "maturin_target": "x86_64", "os": "macos-15-intel", "manylinux": "", "bin_name": "dripgrep"},
+              {"target": "win32-x64", "maturin_target": "x64", "os": "windows-latest", "manylinux": "", "bin_name": "dripgrep.exe"},
           ]
           sel = os.environ["TARGET"]
           items = full if sel == "all" else [m for m in full if m["target"] == sel]
@@ -236,25 +236,57 @@ jobs:
           echo "Make jonasfoe/dripgrep public or add a fine-grained PAT (Contents: Read) as secret DRIPGREP_REPO_TOKEN."
           exit 1
 
-      - if: steps.download_prebuilt.outputs.prebuilt != 'true'
+      - if: steps.download_prebuilt.outputs.prebuilt != 'true' && runner.os != 'Linux'
         uses: dtolnay/rust-toolchain@stable
 
-      - if: steps.download_prebuilt.outputs.prebuilt != 'true'
-        uses: Swatinem/rust-cache@v2
+      - name: Build dripgrep fallback binary via maturin
+        if: steps.download_prebuilt.outputs.prebuilt != 'true'
+        uses: PyO3/maturin-action@v1
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+          SCCACHE_BASEDIRS: ${{ github.workspace }}/_dripgrep
+          CARGO_INCREMENTAL: "0"
         with:
-          workspaces: _dripgrep -> target
-
-      - if: steps.download_prebuilt.outputs.prebuilt != 'true'
-        run: cargo build --manifest-path _dripgrep/Cargo.toml --release --bin dripgrep
+          working-directory: _dripgrep
+          target: ${{ matrix.maturin_target }}
+          args: --release --out dist
+          manylinux: ${{ matrix.manylinux }}
+          sccache: "true"
+          docker-options: ${{ runner.os == 'Linux' && '-e SCCACHE_BASEDIRS=/io -e CARGO_INCREMENTAL=0' || '' }}
 
       - name: Stage binary into bin/
         if: steps.download_prebuilt.outputs.prebuilt != 'true'
+        shell: python
+        env:
+          BIN_NAME: ${{ matrix.bin_name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          import glob, os, shutil, zipfile
+
+          wheels = glob.glob("_dripgrep/dist/*.whl")
+          if len(wheels) != 1:
+              raise RuntimeError(f"Expected 1 wheel in _dripgrep/dist/, found {wheels}")
+          bin_name = os.environ["BIN_NAME"]
+          os.makedirs("bin", exist_ok=True)
+          bin_out = os.path.join("bin", bin_name)
+          with zipfile.ZipFile(wheels[0], "r") as zf:
+              matches = [n for n in zf.namelist() if n.endswith(f".data/scripts/{bin_name}")]
+              if len(matches) != 1:
+                  raise RuntimeError(f"Expected 1 binary matching .data/scripts/{bin_name}, found {matches}")
+              with zf.open(matches[0]) as src, open(bin_out, "wb") as dst:
+                  shutil.copyfileobj(src, dst)
+          if os.environ["TARGET"] != "win32-x64":
+              os.chmod(bin_out, 0o755)
+
+      - name: Clean up _dripgrep checkout
+        if: steps.download_prebuilt.outputs.prebuilt != 'true'
         shell: bash
         run: |
-          mkdir -p bin
-          cp "_dripgrep/target/release/${{ matrix.bin_name }}" "bin/${{ matrix.bin_name }}"
-          chmod +x "bin/${{ matrix.bin_name }}" || true
-          rm -rf _dripgrep
+          if [[ "${{ runner.os }}" == "Linux" ]]; then
+            sudo rm -rf _dripgrep
+          else
+            rm -rf _dripgrep
+          fi
 
       - uses: actions/setup-node@v6
         with:
