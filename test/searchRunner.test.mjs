@@ -2,13 +2,133 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const vscodeDir = path.resolve(__dirname, "..");
-const testdataDir = path.resolve(vscodeDir, "..", "testdata");
+
+function crc32(buf) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    crc ^= buf[i];
+    for (let j = 0; j < 8; j++) {
+      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function writeStoredZip(outPath, files) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  for (const [name, content] of files) {
+    const nameBuf = Buffer.from(name, "utf8");
+    const dataBuf = Buffer.isBuffer(content) ? content : Buffer.from(content, "utf8");
+    const sum = crc32(dataBuf);
+    const local = Buffer.alloc(30 + nameBuf.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(sum, 14);
+    local.writeUInt32LE(dataBuf.length, 18);
+    local.writeUInt32LE(dataBuf.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    nameBuf.copy(local, 30);
+
+    const central = Buffer.alloc(46 + nameBuf.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt32LE(sum, 16);
+    central.writeUInt32LE(dataBuf.length, 20);
+    central.writeUInt32LE(dataBuf.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt32LE(offset, 42);
+    nameBuf.copy(central, 46);
+
+    localParts.push(local, dataBuf);
+    centralParts.push(central);
+    offset += local.length + dataBuf.length;
+  }
+  const centralBuf = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(files.length, 8);
+  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(centralBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  fs.writeFileSync(outPath, Buffer.concat([...localParts, centralBuf, eocd]));
+}
+
+function createSelfContainedFixtures(dir) {
+  const csvPath = path.join(dir, "users.csv");
+  fs.writeFileSync(
+    csvPath,
+    "id,first_name,email\n1,Alice,alice@example.com\n42,Frances,frances@example.com\n",
+    "utf8"
+  );
+
+  const jsonlPath = path.join(dir, "nested.jsonl");
+  fs.writeFileSync(
+    jsonlPath,
+    '{"roll_num":{"variance":1.25,"label":"alpha"}}\n{"roll_num":{"variance":2.5,"label":"beta"}}\n',
+    "utf8"
+  );
+
+  const sqlitePath = path.join(dir, "mini.sqlite");
+  const db = new DatabaseSync(sqlitePath);
+  try {
+    db.exec(`
+      CREATE TABLE Customer (
+        CustomerId INTEGER PRIMARY KEY,
+        FirstName TEXT NOT NULL,
+        Email TEXT NOT NULL
+      );
+      CREATE TABLE Invoice (
+        InvoiceId INTEGER PRIMARY KEY,
+        CustomerId INTEGER NOT NULL,
+        Total REAL NOT NULL
+      );
+      INSERT INTO Customer VALUES (1, 'Alice', 'alice@example.com'), (36, 'Hannah', 'hannah@example.com');
+      INSERT INTO Invoice VALUES (29, 36, 1.98);
+    `);
+  } finally {
+    db.close();
+  }
+
+  const xlsxPath = path.join(dir, "mini.xlsx");
+  writeStoredZip(xlsxPath, [
+    [
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+    ],
+    [
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    ],
+    [
+      "xl/workbook.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Customer" sheetId="1" r:id="rId1"/><sheet name="Invoice" sheetId="2" r:id="rId2"/></sheets></workbook>',
+    ],
+    [
+      "xl/_rels/workbook.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>',
+    ],
+    [
+      "xl/worksheets/sheet1.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>CustomerId</t></is></c><c r="B1" t="inlineStr"><is><t>FirstName</t></is></c></row><row r="2"><c r="A2"><v>1</v></c><c r="B2" t="inlineStr"><is><t>Alice</t></is></c></row><row r="3"><c r="A3"><v>36</v></c><c r="B3" t="inlineStr"><is><t>Hannah</t></is></c></row></sheetData></worksheet>',
+    ],
+    [
+      "xl/worksheets/sheet2.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>InvoiceId</t></is></c><c r="B1" t="inlineStr"><is><t>CustomerId</t></is></c></row><row r="2"><c r="A2"><v>29</v></c><c r="B2"><v>36</v></c></row></sheetData></worksheet>',
+    ],
+  ]);
+
+  return { csvPath, jsonlPath, sqlitePath, xlsxPath };
+}
 
 const require = createRequire(import.meta.url);
 const {
@@ -229,7 +349,11 @@ test("resolveBinary discovers sibling dripgrep/target/debug/dripgrep and explici
   });
 
   if (!res.resolved) {
-    t.skip(`no workspace or bundled dripgrep binary present (searched: ${res.searched.join(", ")})`);
+    const msg = `no workspace or bundled dripgrep binary present (searched: ${res.searched.join(", ")})`;
+    if (process.env.DRIPGREP_REQUIRE_CLI === "1") {
+      assert.fail(msg);
+    }
+    t.skip(msg);
     return;
   }
   assert.ok(
@@ -251,186 +375,105 @@ test("resolveBinary discovers sibling dripgrep/target/debug/dripgrep and explici
 });
 
 test("SearchRunner streams dripgrep --json events and supports cancellation", async (t) => {
-  if (!fs.existsSync(testdataDir)) {
-    t.skip("external ../testdata directory not present");
-    return;
-  }
   const { resolved } = resolveBinary({
     configuredPath: "",
     extensionPath: vscodeDir,
     pathEnv: "",
   });
   if (!resolved) {
-    t.skip("no dripgrep binary available for live end-to-end test");
+    const msg = "no dripgrep binary available for live end-to-end test";
+    if (process.env.DRIPGREP_REQUIRE_CLI === "1") {
+      assert.fail(msg);
+    }
+    t.skip(msg);
     return;
   }
 
+  const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "dripgrep-vscode-fixtures-"));
+  const fixtures = createSelfContainedFixtures(fixtureDir);
   const runner = new SearchRunner();
-  const events = [];
+  try {
+    const events = [];
 
-  const done = await new Promise((resolve, reject) => {
-    const args = buildArgs(
-      {
-        searchId: 10,
-        pattern: "Frances|email",
-        matchCase: true,
-        useRegex: true,
-        scope: "all",
-        columns: "",
-        folderFilter: "",
-        respectGitignore: false,
-      },
-      [testdataDir],
-      { maxMatchesPerFile: 3, threads: 2 }
-    );
-
-    runner.start(resolved.command, args, 10, {
-      onEvents: (searchId, batch) => {
-        assert.equal(searchId, 10);
-        events.push(...batch);
-      },
-      onDone: resolve,
-      onError: (_id, msg) => reject(new Error(msg)),
-    });
-  });
-
-  assert.equal(done.cancelled, false);
-  assert.equal(done.exitCode, 0);
-
-  const begins = events.filter((e) => e.type === "begin");
-  const matches = events.filter((e) => e.type === "match");
-  const ends = events.filter((e) => e.type === "end");
-
-  assert.ok(begins.length >= 4);
-  assert.equal(begins.length, ends.length);
-  assert.ok(matches.some((m) => m.kind === "schema" && m.column === "email"));
-  assert.ok(matches.some((m) => m.kind === "value" && m.value === "Frances"));
-
-  // Nested Parquet streaming check (nested_structs.rust.parquet -> field_path: "variance")
-  const nestedEvents = [];
-  const nestedDone = await new Promise((resolve, reject) => {
-    const args = buildArgs(
-      {
-        searchId: 12,
-        pattern: "^variance$",
-        matchCase: true,
-        useRegex: true,
-        scope: "schema",
-        columns: "",
-        folderFilter: "",
-        respectGitignore: false,
-      },
-      [path.join(testdataDir, "nested_structs.rust.parquet")],
-      { maxMatchesPerFile: 5, threads: 1 }
-    );
-    runner.start(resolved.command, args, 12, {
-      onEvents: (_id, batch) => nestedEvents.push(...batch),
-      onDone: resolve,
-      onError: (_id, msg) => reject(new Error(msg)),
-    });
-  });
-  assert.equal(nestedDone.exitCode, 0);
-  const nestedMatches = nestedEvents.filter((e) => e.type === "match");
-  assert.ok(
-    nestedMatches.some(
-      (m) => m.kind === "schema" && m.column === "roll_num" && m.field_path === "variance"
-    )
-  );
-
-  // Typed --where search (`id:42` in testdata/userdata1.parquet)
-  const whereEvents = [];
-  const whereDone = await new Promise((resolve, reject) => {
-    const args = buildArgs(
-      {
-        searchId: 13,
-        mode: "where",
-        pattern: "",
-        whereColumn: "id",
-        whereValue: "42",
-        matchCase: false,
-        useRegex: true,
-        scope: "all",
-        columns: "",
-        folderFilter: "",
-        respectGitignore: false,
-      },
-      [path.join(testdataDir, "userdata1.parquet")],
-      { maxMatchesPerFile: 10, threads: 1 }
-    );
-    runner.start(resolved.command, args, 13, {
-      onEvents: (_id, batch) => whereEvents.push(...batch),
-      onDone: resolve,
-      onError: (_id, msg) => reject(new Error(msg)),
-    });
-  });
-  assert.equal(whereDone.exitCode, 0);
-  const whereMatches = whereEvents.filter((e) => e.type === "match");
-  assert.ok(
-    whereMatches.some(
-      (m) => m.kind === "value" && m.column === "id" && m.value === "42"
-    )
-  );
-
-  // SQLite live end-to-end check (`testdata/chinook/chinook.sqlite`)
-  const chinookSqlite = path.join(testdataDir, "chinook", "chinook.sqlite");
-  if (fs.existsSync(chinookSqlite)) {
-    const sqliteEvents = [];
-    const sqliteDone = await new Promise((resolve, reject) => {
+    const done = await new Promise((resolve, reject) => {
       const args = buildArgs(
         {
-          searchId: 14,
-          mode: "where",
-          pattern: "",
-          whereColumn: "CustomerId",
-          whereValue: "36",
-          matchCase: false,
+          searchId: 10,
+          pattern: "Frances|email",
+          matchCase: true,
           useRegex: true,
           scope: "all",
           columns: "",
           folderFilter: "",
           respectGitignore: false,
         },
-        [chinookSqlite],
-        { maxMatchesPerFile: 20, threads: 1 }
+        [fixtureDir],
+        { maxMatchesPerFile: 3, threads: 2 }
       );
-      runner.start(resolved.command, args, 14, {
-        onEvents: (_id, batch) => sqliteEvents.push(...batch),
+
+      runner.start(resolved.command, args, 10, {
+        onEvents: (searchId, batch) => {
+          assert.equal(searchId, 10);
+          events.push(...batch);
+        },
         onDone: resolve,
         onError: (_id, msg) => reject(new Error(msg)),
       });
     });
-    assert.equal(sqliteDone.exitCode, 0);
-    assert.ok(
-      sqliteEvents.some((e) => e.type === "begin" && e.format === "sqlite")
-    );
-    const sqliteMatches = sqliteEvents.filter((e) => e.type === "match");
-    assert.ok(
-      sqliteMatches.some(
-        (m) => m.kind === "value" && m.table === "Customer" && m.row === 35
-      )
-    );
-    assert.ok(
-      sqliteMatches.some((m) => m.kind === "value" && m.table === "Invoice")
-    );
-  }
 
-  // Multi-sheet XLSX and DuckDB live end-to-end checks (`testdata/chinook/`)
-  const chinookXlsx = path.join(testdataDir, "chinook", "chinook.xlsx");
-  const chinookDuck = path.join(testdataDir, "chinook", "chinook.duckdb");
-  for (const [label, filePath, expectedFmt] of [
-    ["xlsx", chinookXlsx, "xlsx"],
-    ["duckdb", chinookDuck, "duckdb"],
-  ]) {
-    if (!fs.existsSync(filePath)) continue;
-    const evs = [];
-    const doneRes = await new Promise((resolve, reject) => {
+    assert.equal(done.cancelled, false);
+    assert.equal(done.exitCode, 0);
+
+    const begins = events.filter((e) => e.type === "begin");
+    const matches = events.filter((e) => e.type === "match");
+    const ends = events.filter((e) => e.type === "end");
+
+    assert.ok(begins.length >= 4);
+    assert.equal(begins.length, ends.length);
+    assert.ok(matches.some((m) => m.kind === "schema" && m.column === "email"));
+    assert.ok(matches.some((m) => m.kind === "value" && m.value === "Frances"));
+
+    // Nested JSONL streaming check (`nested.jsonl` -> field_path: "variance")
+    const nestedEvents = [];
+    const nestedDone = await new Promise((resolve, reject) => {
       const args = buildArgs(
         {
-          searchId: 15,
+          searchId: 12,
+          pattern: "^variance$",
+          matchCase: true,
+          useRegex: true,
+          scope: "schema",
+          columns: "",
+          folderFilter: "",
+          respectGitignore: false,
+        },
+        [fixtures.jsonlPath],
+        { maxMatchesPerFile: 5, threads: 1 }
+      );
+      runner.start(resolved.command, args, 12, {
+        onEvents: (_id, batch) => nestedEvents.push(...batch),
+        onDone: resolve,
+        onError: (_id, msg) => reject(new Error(msg)),
+      });
+    });
+    assert.equal(nestedDone.exitCode, 0);
+    const nestedMatches = nestedEvents.filter((e) => e.type === "match");
+    assert.ok(
+      nestedMatches.some(
+        (m) => m.kind === "schema" && m.column === "roll_num" && m.field_path === "variance"
+      )
+    );
+
+    // Typed --where search (`id:42` in generated `users.csv`)
+    const whereEvents = [];
+    const whereDone = await new Promise((resolve, reject) => {
+      const args = buildArgs(
+        {
+          searchId: 13,
           mode: "where",
           pattern: "",
-          whereColumn: "CustomerId",
-          whereValue: "36",
+          whereColumn: "id",
+          whereValue: "42",
           matchCase: false,
           useRegex: true,
           scope: "all",
@@ -438,61 +481,97 @@ test("SearchRunner streams dripgrep --json events and supports cancellation", as
           folderFilter: "",
           respectGitignore: false,
         },
-        [filePath],
-        { maxMatchesPerFile: 20, threads: 1 }
+        [fixtures.csvPath],
+        { maxMatchesPerFile: 10, threads: 1 }
       );
-      runner.start(resolved.command, args, 15, {
-        onEvents: (_id, batch) => evs.push(...batch),
+      runner.start(resolved.command, args, 13, {
+        onEvents: (_id, batch) => whereEvents.push(...batch),
         onDone: resolve,
-        onError: (_id, msg) => reject(new Error(`${label}: ${msg}`)),
+        onError: (_id, msg) => reject(new Error(msg)),
       });
     });
-    assert.equal(doneRes.exitCode, 0, `${label} should exit 0`);
+    assert.equal(whereDone.exitCode, 0);
+    const whereMatches = whereEvents.filter((e) => e.type === "match");
     assert.ok(
-      evs.some((e) => e.type === "begin" && e.format === expectedFmt),
-      `${label} format event`
-    );
-    const ms = evs.filter((e) => e.type === "match");
-    assert.ok(
-      ms.some((m) => m.kind === "value" && m.table === "Customer" && m.row === 35),
-      `${label} Customer row 35`
-    );
-    assert.ok(
-      ms.some((m) => m.kind === "value" && m.table === "Invoice"),
-      `${label} Invoice hit`
-    );
-  }
-
-  // Cancellation test: start a search and cancel immediately
-  const cancelResult = await new Promise((resolve, reject) => {
-    const args = buildArgs(
-      {
-        searchId: 11,
-        pattern: ".*",
-        matchCase: true,
-        useRegex: true,
-        scope: "all",
-        columns: "",
-        folderFilter: "",
-        respectGitignore: false,
-      },
-      [testdataDir],
-      { maxMatchesPerFile: 200, threads: 1 }
+      whereMatches.some(
+        (m) => m.kind === "value" && m.column === "id" && m.value === "42"
+      )
     );
 
-    runner.start(resolved.command, args, 11, {
-      onEvents: () => {},
-      onDone: resolve,
-      onError: (_id, msg) => reject(new Error(msg)),
+    // Multi-table SQLite and multi-sheet XLSX live end-to-end checks
+    for (const [label, filePath, expectedFmt] of [
+      ["sqlite", fixtures.sqlitePath, "sqlite"],
+      ["xlsx", fixtures.xlsxPath, "xlsx"],
+    ]) {
+      const evs = [];
+      const doneRes = await new Promise((resolve, reject) => {
+        const args = buildArgs(
+          {
+            searchId: 15,
+            mode: "where",
+            pattern: "",
+            whereColumn: "CustomerId",
+            whereValue: "36",
+            matchCase: false,
+            useRegex: true,
+            scope: "all",
+            columns: "",
+            folderFilter: "",
+            respectGitignore: false,
+          },
+          [filePath],
+          { maxMatchesPerFile: 20, threads: 1 }
+        );
+        runner.start(resolved.command, args, 15, {
+          onEvents: (_id, batch) => evs.push(...batch),
+          onDone: resolve,
+          onError: (_id, msg) => reject(new Error(`${label}: ${msg}`)),
+        });
+      });
+      assert.equal(doneRes.exitCode, 0, `${label} should exit 0`);
+      assert.ok(
+        evs.some((e) => e.type === "begin" && e.format === expectedFmt),
+        `${label} format event`
+      );
+      const ms = evs.filter((e) => e.type === "match");
+      assert.ok(
+        ms.some((m) => m.kind === "value" && m.table === "Customer" && m.row === 1),
+        `${label} Customer row 1`
+      );
+      assert.ok(
+        ms.some((m) => m.kind === "value" && m.table === "Invoice"),
+        `${label} Invoice hit`
+      );
+    }
+
+    // Cancellation test: start a search and cancel immediately
+    const cancelResult = await new Promise((resolve, reject) => {
+      const args = buildArgs(
+        {
+          searchId: 11,
+          pattern: ".*",
+          matchCase: true,
+          useRegex: true,
+          scope: "all",
+          columns: "",
+          folderFilter: "",
+          respectGitignore: false,
+        },
+        [fixtureDir],
+        { maxMatchesPerFile: 200, threads: 1 }
+      );
+
+      runner.start(resolved.command, args, 11, {
+        onEvents: () => {},
+        onDone: resolve,
+        onError: (_id, msg) => reject(new Error(msg)),
+      });
+      runner.cancel();
     });
-    runner.cancel();
-  });
 
-  assert.equal(cancelResult.cancelled, true);
+    assert.equal(cancelResult.cancelled, true);
 
-  // `--all-types` live check against Chinook SQLite numeric column (skipped by default, found with allTypes: true)
-  const chinookSqlitePath = path.join(testdataDir, "chinook", "chinook.sqlite");
-  if (fs.existsSync(chinookSqlitePath)) {
+    // `--all-types` live check against generated SQLite numeric column (skipped by default, found with allTypes: true)
     const runNum = (allTypes) =>
       new Promise((resolve, reject) => {
         const evs = [];
@@ -508,7 +587,7 @@ test("SearchRunner streams dripgrep --json events and supports cancellation", as
             respectGitignore: false,
             allTypes,
           },
-          [chinookSqlitePath],
+          [fixtures.sqlitePath],
           { maxMatchesPerFile: 20, threads: 1 }
         );
         runner.start(resolved.command, args, allTypes ? 17 : 16, {
@@ -528,11 +607,14 @@ test("SearchRunner streams dripgrep --json events and supports cancellation", as
           m.type === "match" &&
           m.kind === "value" &&
           m.table === "Customer" &&
-          m.row === 35 &&
+          m.row === 1 &&
           m.column === "CustomerId"
       ),
-      "Customer row 35 CustomerId=36 matched under --all-types"
+      "Customer row 1 CustomerId=36 matched under --all-types"
     );
+  } finally {
+    runner.dispose();
+    fs.rmSync(fixtureDir, { recursive: true, force: true });
   }
 });
 
