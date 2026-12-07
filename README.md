@@ -47,13 +47,13 @@
 
 ## Features
 
-- **Broad format compatibility** — Searches Parquet, Arrow/Feather, DuckDB (`.duckdb`, `.ddb`, `.db`), SQLite (`.sqlite`, `.sqlite3`, `.db`), Excel (`.xlsx`), CSV, TSV, JSONL/NDJSON, opt-in JSON (including `.gz` and `.zst` compressed streams), uncompressed archives (`.tar`, `Stored` `.zip`, `.mzpeak`) by default, and opt-in compressed archives (`.zip`, `.tar.gz`/`.tgz`, `.tar.zst`/`.tzst`) via `-z`
-- **Schema, values, and metadata together** — Inspects column names (including nested `Struct`/`List`/`Map` paths), UTF-8 cell values, and file metadata (`[meta]`) in one search, with `All` / `Schema` (supports empty / `.` browse-all) / `Values` / `Meta` scope pills and collapsible `File → Table → Matches` grouping
-- **Dedicated Data Search sidebar** — `Ctrl+Shift+F`-style Activity Bar view (`Ctrl+Shift+Alt+F` / `Cmd+Shift+Alt+F`) with live results, regex (`.*`), case-sensitivity (`Aa`), a dynamic **`Formats ▾`** checkbox popout (`--no-text`, format include/exclude), and a collapsible **`⋯`** filters panel (`-c` columns, folder/path filters, `-m` match cap, `--all-types`, `-z` compressed archives, and `.gitignore` opt-in)
-- **Typed `Col : Value` tracing** — Split `Col : Value` (`--where`) mode to trace IDs, foreign keys, and exact values across mixed numeric, boolean, and string columns
-- **Instant viewer handover & SQL generation** — Click any result to jump straight to the matching table, row, and column in **DripView** (or any `dataViewerDeepLink` v1 viewer, configurable via `dripgrep.viewer` / `dripgrep.viewerByFormat`, with `vscode.open` fallback for search-only formats), or use the **`SQL ▾`** popout to copy or run exact matched-row and full-file DuckDB queries; exposes `dripgrep.searchWhere` and `dripgrep.searchSchema` for cell-level and column-schema trace-back from viewers
-- **Zero-setup native engine** — Marketplace and Open VSX packages bundle the native `dripgrep` binary for your OS and architecture automatically
-- **Optional live database search (`DripDB`)** — Automatically discovers **DripDB** (`dripgrep.dripdb`) in **`Formats ▾`** (with per-connection toggles, `+ Add` / `Manage`, and `↗` open-in-DripView) for cached MySQL & PostgreSQL schema search in `Text / Regex` mode and Enter-triggered parameterized lookups in `Col : Value` mode
+- **Broad format support** — Search Parquet, Arrow/Feather, DuckDB, SQLite, Excel (`.xlsx`), CSV/TSV, JSON/JSONL (`.gz`/`.zst`), `.tar`/`.zip`/`.mzpeak`, and opt-in compressed archives (`-z`).
+- **Schema, values & metadata** — Match column names (including nested paths), cell values, and file metadata in one search with `All` / `Schema` / `Values` / `Meta` scopes.
+- **Dedicated Data Search sidebar** — `Ctrl+Shift+F`-style view (`Ctrl+Shift+Alt+F`) with live results, regex, case matching, format toggles (`Formats ▾`), and column/folder filters (`⋯`).
+- **Typed `Col : Value` tracing** — Trace IDs, foreign keys, and exact values across numeric, boolean, and string columns in split `Col : Value` mode.
+- **Deep-link viewer handover & SQL** — Click any match to jump straight to the table, row, and column in **DripView**, or copy/run exact DuckDB queries from **`SQL ▾`**.
+- **Optional live database search** — Automatically integrates with **DripDB** to search cached MySQL & PostgreSQL schemas and run parameterized `Col : Value` lookups.
+- **Zero-setup native engine** — Bundles the native Rust `dripgrep` binary for your OS and architecture automatically.
 
 ## Drip Ecosystem
 
