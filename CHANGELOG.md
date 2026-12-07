@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
 ### Added
 - **Compressed archive search toggle (`-z` / `--search-zip`):** Added a **Search compressed archives (`-z`)** checkbox in the `⋯` filters panel and a `dripgrep.searchZip` default setting to opt into searching inside compressed `.zip`, `.tar.gz`/`.tgz`, and `.tar.zst`/`.tzst` archives.
+
+### Changed
+- **Bundled `dripgrep v0.3.3`:** Ships the `dripgrep v0.3.3` search engine (including the `serde_json` `RUSTSEC-2026-0649` / `RUSTSEC-2026-0650` security fix and `v0.3.2` terminal ANSI color support).
+- **Marketplace listing refresh:** Updated the DripGrep hero screenshot at 1600×900 and tightened the README features list for readability.
 
 ## [0.1.4] - 2026-12-04
 

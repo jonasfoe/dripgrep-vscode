@@ -36,7 +36,7 @@ on:
         default: ""
 
 env:
-  DRIPGREP_REF: v0.3.1
+  DRIPGREP_REF: v0.3.3
 
 jobs:
   prepare:

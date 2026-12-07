@@ -2,7 +2,7 @@
   "name": "dripgrep",
   "displayName": "DripGrep — Data Search",
   "description": "Fast regex and schema search across Parquet, Arrow/Feather, and structured data files, powered by dripgrep",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "publisher": "dripgrep",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -143,8 +143,12 @@
         },
         "dripgrep.excludeFormats": {
           "type": "array",
-          "items": { "type": "string" },
-          "default": ["json"],
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "json"
+          ],
           "description": "Format IDs excluded by default in the Data Search Formats ▾ popout (run `dripgrep --type-list` for IDs; plain JSON is excluded by default)."
         },
         "dripgrep.threads": {
@@ -161,7 +165,9 @@
         "dripgrep.viewerByFormat": {
           "type": "object",
           "default": {},
-          "additionalProperties": { "type": "string" },
+          "additionalProperties": {
+            "type": "string"
+          },
           "description": "Optional per-format data viewer overrides (e.g. {\"parquet\": \"dripgrep.dripview\", \"h5ad\": \"viewType:h5web.viewer\"})."
         }
       }
