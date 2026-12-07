@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Compressed archive search toggle (`-z` / `--search-zip`):** Added a **Search compressed archives (`-z`)** checkbox in the `⋯` filters panel and a `dripgrep.searchZip` default setting to opt into searching inside compressed `.zip`, `.tar.gz`/`.tgz`, and `.tar.zst`/`.tzst` archives.
+
 ## [0.1.4] - 2026-12-04
 
 ### Changed

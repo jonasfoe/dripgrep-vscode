@@ -136,6 +136,11 @@
           "default": false,
           "description": "Search non-text scalar values (numbers, booleans, dates, VARIANT) in addition to strings (--all-types)."
         },
+        "dripgrep.searchZip": {
+          "type": "boolean",
+          "default": false,
+          "description": "Search inside compressed archives (.zip, .tar.gz/.tgz, .tar.zst/.tzst) (-z / --search-zip). Uncompressed .tar, Stored .zip, .mzpeak, and single-file .gz/.zst streams are searched by default."
+        },
         "dripgrep.excludeFormats": {
           "type": "array",
           "items": { "type": "string" },

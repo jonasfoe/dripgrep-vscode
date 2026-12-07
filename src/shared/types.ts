@@ -139,6 +139,7 @@ export interface SearchRequest {
   respectGitignore: boolean;
   noText?: boolean;
   allTypes?: boolean;
+  searchZip?: boolean;
   maxMatchesPerFile?: number;
   includeTypes?: string[];
   excludeTypes?: string[];
@@ -218,6 +219,7 @@ export interface InitDefaults {
   maxMatchesPerFile: number;
   noText: boolean;
   allTypes: boolean;
+  searchZip: boolean;
   excludeFormats: string[];
   formats: FormatSpec[];
 }

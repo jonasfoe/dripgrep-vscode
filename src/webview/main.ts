@@ -62,6 +62,8 @@ const state = {
   noText: false,
   allTypes: false,
   defaultAllTypes: false,
+  searchZip: false,
+  defaultSearchZip: false,
   formats: [...DEFAULT_FORMAT_SPECS] as FormatSpec[],
   excludedFormats: new Set<string>(["json"]),
   dbStatus: { installed: false, connections: [] } as DbProviderStatus,
@@ -242,6 +244,16 @@ allTypesLabel.append(
   document.createTextNode("Search non-text values (numbers, bools, dates)")
 );
 
+const searchZipLabel = el("label", "checkbox-row");
+searchZipLabel.title =
+  "Search inside compressed archives (Deflate/Zstd/encrypted .zip, .tar.gz/.tgz, .tar.zst/.tzst) (-z / --search-zip)";
+const searchZipCheckbox = document.createElement("input");
+searchZipCheckbox.type = "checkbox";
+searchZipLabel.append(
+  searchZipCheckbox,
+  document.createTextNode("Search compressed archives (-z)")
+);
+
 const gitignoreLabel = el("label", "checkbox-row");
 const gitignoreCheckbox = document.createElement("input");
 gitignoreCheckbox.type = "checkbox";
@@ -252,6 +264,7 @@ filtersPanel.append(
   folderField,
   maxMatchesField,
   allTypesLabel,
+  searchZipLabel,
   gitignoreLabel
 );
 
@@ -440,6 +453,12 @@ allTypesCheckbox.addEventListener("change", () => {
   triggerSearchImmediate();
 });
 
+searchZipCheckbox.addEventListener("change", () => {
+  state.searchZip = searchZipCheckbox.checked;
+  updateFilterToggleIndicator();
+  triggerSearchImmediate();
+});
+
 gitignoreCheckbox.addEventListener("change", () => {
   state.respectGitignore = gitignoreCheckbox.checked;
   updateFilterToggleIndicator();
@@ -563,6 +582,7 @@ function runSearch(trigger: "debounce" | "immediate" = "immediate"): void {
       respectGitignore: state.respectGitignore,
       noText: state.noText,
       allTypes: state.allTypes,
+      searchZip: state.searchZip,
       maxMatchesPerFile: state.maxMatchesPerFile,
       includeTypes: fmtFilters.includeTypes,
       excludeTypes: fmtFilters.excludeTypes,
@@ -633,6 +653,8 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
       state.noText = msg.defaults.noText;
       state.allTypes = msg.defaults.allTypes;
       state.defaultAllTypes = msg.defaults.allTypes;
+      state.searchZip = msg.defaults.searchZip;
+      state.defaultSearchZip = msg.defaults.searchZip;
       state.formats =
         msg.defaults.formats.length > 0
           ? msg.defaults.formats
@@ -641,6 +663,7 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
       gitignoreCheckbox.checked = msg.defaults.respectGitignore;
       maxMatchesInput.value = String(msg.defaults.maxMatchesPerFile);
       allTypesCheckbox.checked = msg.defaults.allTypes;
+      searchZipCheckbox.checked = msg.defaults.searchZip;
       state.hasWorkspace = msg.hasWorkspace;
       state.binaryAvailable = msg.binaryAvailable;
       state.binaryInfo = msg.binaryInfo;
@@ -876,6 +899,7 @@ function updateFilterToggleIndicator(): void {
     Boolean(state.folderFilter.trim()) ||
     state.respectGitignore !== state.defaultRespectGitignore ||
     (state.mode !== "where" && state.allTypes !== state.defaultAllTypes) ||
+    state.searchZip !== state.defaultSearchZip ||
     state.maxMatchesPerFile !== state.defaultMaxMatchesPerFile;
   filterToggleBtn.classList.toggle("has-active-filters", hasActive);
 }

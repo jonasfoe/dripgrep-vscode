@@ -44,6 +44,7 @@ export interface BuildArgsOptions {
   threads?: number;
   noText?: boolean;
   allTypes?: boolean;
+  searchZip?: boolean;
 }
 
 /**
@@ -101,6 +102,10 @@ export function buildArgs(
 
   if (request.noText ?? options.noText) {
     args.push("--no-text");
+  }
+
+  if (request.searchZip ?? options.searchZip) {
+    args.push("-z");
   }
 
   for (const t of request.includeTypes ?? []) {

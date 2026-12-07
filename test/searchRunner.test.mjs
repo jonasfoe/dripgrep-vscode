@@ -299,6 +299,78 @@ test("buildArgs passes --metadata-only, --all-types, and request maxMatchesPerFi
   ]);
 });
 
+test("buildArgs passes -z for compressed archives and respects request override", () => {
+  const patternArgs = buildArgs(
+    {
+      searchId: 6,
+      pattern: "Queen",
+      matchCase: true,
+      useRegex: true,
+      scope: "all",
+      columns: "",
+      folderFilter: "",
+      respectGitignore: false,
+      searchZip: true,
+    },
+    ["/tmp/data"]
+  );
+  assert.deepEqual(patternArgs, [
+    "--json",
+    "-z",
+    "--",
+    "Queen",
+    "/tmp/data",
+  ]);
+
+  const whereFallbackArgs = buildArgs(
+    {
+      searchId: 7,
+      mode: "where",
+      pattern: "",
+      whereColumn: "ArtistId",
+      whereValue: "51",
+      matchCase: true,
+      useRegex: false,
+      scope: "all",
+      columns: "",
+      folderFilter: "",
+      respectGitignore: false,
+    },
+    ["/tmp/data"],
+    { searchZip: true }
+  );
+  assert.deepEqual(whereFallbackArgs, [
+    "--json",
+    "--where",
+    "ArtistId:51",
+    "-z",
+    "--",
+    "/tmp/data",
+  ]);
+
+  const overriddenArgs = buildArgs(
+    {
+      searchId: 8,
+      pattern: "Queen",
+      matchCase: true,
+      useRegex: true,
+      scope: "all",
+      columns: "",
+      folderFilter: "",
+      respectGitignore: false,
+      searchZip: false,
+    },
+    ["/tmp/data"],
+    { searchZip: true }
+  );
+  assert.deepEqual(overriddenArgs, [
+    "--json",
+    "--",
+    "Queen",
+    "/tmp/data",
+  ]);
+});
+
 test("computeFormatFilters computes -t/-T flags cleanly from defaults and exclusions", () => {
   // Default exclusion ["json"] emits zero -t/-T flags (lets future formats stay enabled)
   assert.deepEqual(computeFormatFilters(DEFAULT_FORMAT_SPECS, ["json"]), {
