@@ -754,3 +754,36 @@ test("fileResultKey separates multi-member archive hits and fallback specs inclu
   assert.ok(byId.jsonl.includes(".ndjson.zst"));
   assert.ok(byId.json.includes(".json.zst"));
 });
+
+test("generateMatchSql and generateFileSql handle table/sheet schema matches cleanly", () => {
+  const tableMatch = {
+    type: "match",
+    path: "/tmp/book.xlsx",
+    table: "Orders",
+    kind: "table",
+    object_type: "sheet",
+    spans: [{ start: 0, end: 6 }],
+  };
+  const single = generateMatchSql({
+    path: "/tmp/book.xlsx",
+    format: "xlsx",
+    table: "Orders",
+    match: tableMatch,
+  });
+  assert.ok(single);
+  assert.match(single.sql, /SELECT \*\nFROM read_xlsx\('\/tmp\/book\.xlsx', sheet = 'Orders'/);
+  assert.match(single.sql, /LIMIT 100;/);
+
+  const fileSql = generateFileSql({
+    path: "/tmp/book.xlsx",
+    format: "xlsx",
+    table: "Orders",
+    matches: [tableMatch],
+    truncated: false,
+    pattern: "Orders",
+    useRegex: false,
+    matchCase: false,
+  });
+  assert.ok(fileSql);
+  assert.match(fileSql.sql, /SELECT \*\nFROM read_xlsx\('\/tmp\/book\.xlsx', sheet = 'Orders'/);
+});

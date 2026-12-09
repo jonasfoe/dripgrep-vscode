@@ -421,7 +421,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
 
         const dataTarget: DataTargetV1 = {
           version: 1,
-          kind: t.kind,
+          kind: t.kind === "table" ? "schema" : t.kind,
           ...(isArchive
             ? { archivePath: t.archivePath, innerFormat: t.format }
             : {}),
@@ -462,7 +462,11 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
         const firstCol =
           valueMatches[0]?.column ?? schemaMatches[0]?.column ?? undefined;
         const effectiveTable =
-          valueMatches[0]?.table ?? schemaMatches[0]?.table ?? msg.table ?? undefined;
+          valueMatches[0]?.table ??
+          schemaMatches[0]?.table ??
+          msg.matches[0]?.table ??
+          msg.table ??
+          undefined;
 
         const isEmptySchemaBrowse =
           rows.length === 0 &&

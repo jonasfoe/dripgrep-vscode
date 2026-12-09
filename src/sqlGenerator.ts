@@ -165,6 +165,20 @@ export function generateMatchSql(opts: {
 
   const effectiveTable = match.table ?? opts.table;
 
+  if (match.kind === "table") {
+    const { header, from } = buildSourceClause(
+      opts.path,
+      opts.format,
+      effectiveTable,
+      false
+    );
+    return {
+      sql: `${header}SELECT *\nFROM ${from}\nLIMIT 100;`,
+      approximate: false,
+      truncated: false,
+    };
+  }
+
   if (match.kind === "schema") {
     const { header, from } = buildSourceClause(
       opts.path,
@@ -247,6 +261,9 @@ export function generateFileSql(opts: {
   const schemaMatches = opts.matches.filter(
     (m): m is Extract<MatchEvent, { kind: "schema" }> => m.kind === "schema"
   );
+  const tableMatches = opts.matches.filter(
+    (m): m is Extract<MatchEvent, { kind: "table" }> => m.kind === "table"
+  );
 
   const hitColumns: string[] = [];
   const seenCols = new Set<string>();
@@ -264,16 +281,19 @@ export function generateFileSql(opts: {
   }
 
   const effectiveTable =
-    valueMatches[0]?.table ?? schemaMatches[0]?.table ?? opts.table;
+    valueMatches[0]?.table ??
+    schemaMatches[0]?.table ??
+    tableMatches[0]?.table ??
+    opts.table;
 
   const uniqueRows = Array.from(new Set(valueMatches.map((m) => m.row))).sort(
     (a, b) => a - b
   );
 
-  // Schema-only file hit: emit plain SELECT * on empty-query browse,
+  // Schema-only file hit: emit plain SELECT * on empty-query browse or table-only match,
   // or pin matched columns first when filtering by pattern/column.
   if (uniqueRows.length === 0) {
-    if (hitColumns.length === 0) {
+    if (hitColumns.length === 0 && tableMatches.length === 0) {
       return null;
     }
     const { header, from } = buildSourceClause(

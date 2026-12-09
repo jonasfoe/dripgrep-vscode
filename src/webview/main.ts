@@ -1336,7 +1336,7 @@ function collectFoldableGroups(): FoldableGroup[] {
     if (!group || group.matches.length === 0) continue;
     const tableSet = new Set<string>();
     for (const m of group.matches) {
-      if (m.table !== null && m.table !== "") {
+      if (m.kind !== "table" && m.table !== null && m.table !== "") {
         tableSet.add(m.table);
       }
     }
@@ -1764,6 +1764,9 @@ function renderOrUpdateFileGroup(groupKey: string): void {
     "count-badge",
     group.truncated ? `${group.matches.length}+` : String(group.matches.length)
   );
+  if (group.truncated) {
+    countBadge.title = `Results capped at ${state.maxMatchesPerFile} matches for this file — increase maxMatchesPerFile in filters (⋯) to see more.`;
+  }
 
   headerRow.append(header, actions, formatBadge, countBadge);
   container.appendChild(headerRow);
@@ -1789,103 +1792,167 @@ function renderOrUpdateFileGroup(groupKey: string): void {
       list.appendChild(renderMatchRow(match, group.format));
     }
     container.appendChild(list);
-    return;
-  }
-
-  // Group multi-table results (`sqlite`, future `duckdb`) as File -> Table -> Matches
-  const byTable = new Map<string, MatchEvent[]>();
-  for (const match of group.matches) {
-    const key = match.table ?? "";
-    let arr = byTable.get(key);
-    if (!arr) {
-      arr = [];
-      byTable.set(key, arr);
-    }
-    arr.push(match);
-  }
-
-  for (const [tableName, tableMatches] of byTable.entries()) {
-    const tableGroup = el("div", "table-group");
-    const isTableCollapsed =
-      tableName !== "" && group.collapsedTables.has(tableName);
-
-    if (tableName !== "") {
-      const tableHeader = el("div", "table-header-row");
-      const tableBtn = document.createElement("button");
-      tableBtn.type = "button";
-      tableBtn.className = "table-header";
-      tableBtn.title = `Toggle table ${tableName}`;
-      tableBtn.append(
-        el("span", "chevron", isTableCollapsed ? "▸" : "▾"),
-        el("span", "table-name", `table: ${tableName}`)
-      );
-      tableBtn.addEventListener("click", () => {
-        if (group.collapsedTables.has(tableName)) {
-          group.collapsedTables.delete(tableName);
-        } else {
-          group.collapsedTables.add(tableName);
-        }
-        renderOrUpdateFileGroup(groupKey);
-        renderStatus();
-      });
-      tableHeader.appendChild(tableBtn);
-
-      const tableHasQueryable = tableMatches.some((m) => m.kind !== "metadata");
-      const tableHasValues = tableMatches.some((m) => m.kind === "value");
-      const popKey = `${groupKey}::${tableName}`;
-
-      if (caps.duckdbQueryable && tableHasQueryable) {
-        if (isArchive) {
-          const tActions = el("div", "file-actions");
-          tActions.appendChild(
-            buildOpenMatchesButton(
-              group,
-              tableName,
-              tableMatches,
-              `Open matched rows in ${tableName}`
-            )
-          );
-          tableHeader.appendChild(tActions);
-        } else {
-          tableHeader.appendChild(
-            buildSqlAndOpenActions(
-              group,
-              groupKey,
-              tableName,
-              tableMatches,
-              popKey
-            )
-          );
-        }
+  } else {
+    // Group multi-table results (`sqlite`, `duckdb`, `xlsx`, DB) as File -> Table -> Matches
+    const byTable = new Map<string, MatchEvent[]>();
+    for (const match of group.matches) {
+      const key = match.table ?? "";
+      let arr = byTable.get(key);
+      if (!arr) {
+        arr = [];
+        byTable.set(key, arr);
       }
+      arr.push(match);
+    }
 
-      tableHeader.appendChild(
-        el("span", "count-badge", String(tableMatches.length))
+    const isBrowseAll =
+      state.scope === "schema" &&
+      ["", ".", ".*"].includes(state.pattern.trim());
+
+    for (const [tableName, tableMatches] of byTable.entries()) {
+      const tableGroup = el("div", "table-group");
+      const tableMatch = tableMatches.find(
+        (m): m is Extract<MatchEvent, { kind: "table" }> => m.kind === "table"
       );
-      tableGroup.appendChild(tableHeader);
+      const childMatches = tableMatches.filter((m) => m.kind !== "table");
+      const hasChildren = childMatches.length > 0;
+      const isTableCollapsed =
+        tableName !== "" && hasChildren && group.collapsedTables.has(tableName);
 
-      if (!isArchive && state.openSqlPopoutKey === popKey) {
-        tableGroup.appendChild(
-          renderSqlPopout(
-            group.path,
-            group.format,
-            tableName,
-            tableMatches,
-            group.truncated,
-            tableHasValues
-          )
+      if (tableName !== "") {
+        const objLabel = tableMatch?.object_type === "sheet" ? "sheet" : "table";
+        const tableHeader = el("div", "table-header-row");
+        const tableBtn = document.createElement("button");
+        tableBtn.type = "button";
+        tableBtn.className = "table-header";
+        const tableNameEl = el("span", "table-name");
+        tableNameEl.appendChild(document.createTextNode(`${objLabel}: `));
+        appendHighlightedText(
+          tableNameEl,
+          tableName,
+          isBrowseAll ? [] : (tableMatch?.spans ?? []),
+          false
         );
-      }
-    }
+        tableBtn.append(
+          el("span", "chevron", hasChildren ? (isTableCollapsed ? "▸" : "▾") : "•"),
+          tableNameEl
+        );
 
-    if (!isTableCollapsed) {
-      const list = el("div", "match-list");
-      for (const match of tableMatches) {
-        list.appendChild(renderMatchRow(match, group.format));
+        if (hasChildren) {
+          tableBtn.title = `Toggle ${objLabel} ${tableName}`;
+          tableBtn.addEventListener("click", () => {
+            if (group.collapsedTables.has(tableName)) {
+              group.collapsedTables.delete(tableName);
+            } else {
+              group.collapsedTables.add(tableName);
+            }
+            renderOrUpdateFileGroup(groupKey);
+            renderStatus();
+          });
+        } else {
+          tableBtn.title = `Open ${objLabel} ${tableName}`;
+          tableBtn.addEventListener("click", () => {
+            vscode.postMessage({
+              type: "openResult",
+              target: {
+                path: group.path,
+                ...(isArchive ? { archivePath: group.archivePath } : {}),
+                format: group.format,
+                kind: "table",
+                table: tableName,
+                pattern: state.pattern,
+                useRegex: state.useRegex,
+                matchCase: state.matchCase,
+              },
+            });
+          });
+        }
+        tableHeader.appendChild(tableBtn);
+
+        const tableHasQueryable = tableMatches.some((m) => m.kind !== "metadata");
+        const tableHasValues = tableMatches.some((m) => m.kind === "value");
+        const popKey = `${groupKey}::${tableName}`;
+
+        if (caps.duckdbQueryable && tableHasQueryable) {
+          if (isArchive) {
+            const tActions = el("div", "file-actions");
+            tActions.appendChild(
+              buildOpenMatchesButton(
+                group,
+                tableName,
+                tableMatches,
+                `Open matched rows in ${tableName}`
+              )
+            );
+            tableHeader.appendChild(tActions);
+          } else {
+            tableHeader.appendChild(
+              buildSqlAndOpenActions(
+                group,
+                groupKey,
+                tableName,
+                tableMatches,
+                popKey
+              )
+            );
+          }
+        }
+
+        tableHeader.appendChild(
+          hasChildren
+            ? el("span", "count-badge", String(childMatches.length))
+            : el("span", "format-badge", objLabel)
+        );
+        tableGroup.appendChild(tableHeader);
+
+        if (!isArchive && state.openSqlPopoutKey === popKey) {
+          tableGroup.appendChild(
+            renderSqlPopout(
+              group.path,
+              group.format,
+              tableName,
+              tableMatches,
+              group.truncated,
+              tableHasValues
+            )
+          );
+        }
       }
-      tableGroup.appendChild(list);
+
+      if (hasChildren && !isTableCollapsed) {
+        const list = el("div", "match-list");
+        for (const match of childMatches) {
+          list.appendChild(renderMatchRow(match, group.format));
+        }
+        tableGroup.appendChild(list);
+      }
+      container.appendChild(tableGroup);
     }
-    container.appendChild(tableGroup);
+  }
+
+  if (group.truncated) {
+    const footer = el("div", "truncation-footer");
+    footer.appendChild(
+      document.createTextNode(
+        `Capped at ${state.maxMatchesPerFile} matches — narrow your search or `
+      )
+    );
+    const adjustBtn = document.createElement("button");
+    adjustBtn.type = "button";
+    adjustBtn.className = "truncation-footer-btn";
+    adjustBtn.textContent = "adjust limit";
+    adjustBtn.title = "Open Filters to adjust maxMatchesPerFile (-m)";
+    adjustBtn.addEventListener("click", () => {
+      if (!state.filtersExpanded) {
+        state.filtersExpanded = true;
+        filtersPanel.classList.remove("hidden");
+        filterToggleBtn.classList.add("active");
+      }
+      maxMatchesInput.focus();
+      maxMatchesInput.select();
+    });
+    footer.append(adjustBtn, document.createTextNode("."));
+    container.appendChild(footer);
   }
 }
 
@@ -1899,7 +1966,37 @@ function renderMatchRow(match: MatchEvent, groupFormat: DataFormat): HTMLElement
   const isArchive = Boolean(match.archive_path?.length);
   const archiveField = isArchive ? { archivePath: match.archive_path } : {};
 
-  if (match.kind === "schema") {
+  if (match.kind === "table") {
+    const objLabel = match.object_type === "sheet" ? "sheet" : "table";
+    const badge = el("span", "kind-badge schema", objLabel);
+    const tblEl = el("span", "col-name");
+    const isBrowseAll =
+      state.scope === "schema" &&
+      ["", ".", ".*"].includes(state.pattern.trim());
+    appendHighlightedText(
+      tblEl,
+      match.table ?? "",
+      isBrowseAll ? [] : match.spans,
+      false
+    );
+    rowBtn.append(badge, tblEl);
+    rowBtn.title = `Open ${objLabel} ${match.table ?? ""}`;
+    rowBtn.addEventListener("click", () => {
+      vscode.postMessage({
+        type: "openResult",
+        target: {
+          path: match.path,
+          ...archiveField,
+          format: groupFormat,
+          kind: "table",
+          table: match.table,
+          pattern: state.pattern,
+          useRegex: state.useRegex,
+          matchCase: state.matchCase,
+        },
+      });
+    });
+  } else if (match.kind === "schema") {
     const colLabel = formatColumnLabel(match.column, match.field_path);
     const badge = el("span", "kind-badge schema", "schema");
     const colEl = el("span", "col-name");
@@ -2025,18 +2122,24 @@ function renderMatchRow(match: MatchEvent, groupFormat: DataFormat): HTMLElement
     copyBtn.title =
       match.kind === "metadata"
         ? "Copy metadata entry"
+        : match.kind === "table"
+        ? "Copy table name"
+        : match.kind === "schema"
+        ? "Copy column name"
         : "Copy matched value";
     copyBtn.addEventListener("click", () => {
       const text =
         match.kind === "metadata"
           ? `${match.key}: ${match.value}`
+          : match.kind === "table"
+          ? match.table ?? ""
           : match.kind === "schema"
           ? formatColumnLabel(match.column, match.field_path)
           : match.value;
       vscode.postMessage({
         type: "copyText",
         text,
-        label: match.kind === "metadata" ? "metadata" : "value",
+        label: match.kind === "metadata" ? "metadata" : match.kind === "value" ? "value" : match.kind,
       });
     });
     item.appendChild(copyBtn);

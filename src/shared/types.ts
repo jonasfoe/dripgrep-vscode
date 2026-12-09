@@ -69,6 +69,16 @@ export interface BeginEvent {
   displayDetail?: string;
 }
 
+export interface TableMatchEvent {
+  type: "match";
+  path: string;
+  archive_path?: string[];
+  table: string | null;
+  kind: "table";
+  object_type: "table" | "sheet" | (string & {});
+  spans: MatchSpan[];
+}
+
 export interface SchemaMatchEvent {
   type: "match";
   path: string;
@@ -106,7 +116,11 @@ export interface MetadataMatchEvent {
   spans: MatchSpan[];
 }
 
-export type MatchEvent = SchemaMatchEvent | ValueMatchEvent | MetadataMatchEvent;
+export type MatchEvent =
+  | TableMatchEvent
+  | SchemaMatchEvent
+  | ValueMatchEvent
+  | MetadataMatchEvent;
 
 export interface WarningEvent {
   type: "warning";
@@ -152,7 +166,7 @@ export interface OpenResultPayload {
   path: string;
   archivePath?: string[];
   format: DataFormat;
-  kind: "schema" | "value" | "metadata";
+  kind: "table" | "schema" | "value" | "metadata";
   table?: string | null;
   row?: number;
   column?: string;
