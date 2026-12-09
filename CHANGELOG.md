@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
 ### Added
 - **Table/sheet-first schema results & inline truncation footer:** Renders first-class table/sheet schema matches (`kind: "table"`, highlighted and clickable directly in DripView even when remaining match budget stops before their columns), keeping `maxMatchesPerFile` consistent at `200` with a transparent inline footer and **adjust limit** shortcut whenever a file or database source is truncated.
+
+### Changed
+- **Bundled `dripgrep v0.4.0`:** Ships the `dripgrep v0.4.0` search engine (first-class table/sheet schema matches emitted ahead of columns and composable `--scope <SCOPE>` flag).
 
 ## [0.2.0] - 2026-12-07
 
