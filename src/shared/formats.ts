@@ -85,6 +85,14 @@ export const DEFAULT_FORMAT_SPECS: readonly FormatSpec[] = [
     hasPlainText: false,
     defaultEnabled: true,
   },
+  {
+    id: "hdf5",
+    label: "HDF5",
+    aliases: ["h5", "h5ad", "h5mu", "loom", "nc", "netcdf"],
+    extensions: [".h5", ".hdf5", ".h5ad", ".h5mu", ".loom", ".nc"],
+    hasPlainText: false,
+    defaultEnabled: true,
+  },
 ];
 
 export interface ComputedFormatFilters {

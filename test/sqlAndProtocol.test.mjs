@@ -34,6 +34,8 @@ test("getFormatCapabilities separates DuckDB-queryable and search-only formats",
   assert.equal(isRemoteDbFormat("postgres"), true);
   assert.equal(isRemoteDbFormat("sqlite"), false);
   assert.equal(getFormatCapabilities("arrow_ipc").label, "arrow");
+  assert.equal(getFormatCapabilities("hdf5").duckdbQueryable, false);
+  assert.equal(getFormatCapabilities("hdf5").label, "hdf5");
   assert.equal(getFormatCapabilities("h5ad").duckdbQueryable, false);
   assert.equal(getFormatCapabilities("bam").duckdbQueryable, false);
   assert.equal(getFormatCapabilities("custom_bio").duckdbQueryable, false);
@@ -242,6 +244,22 @@ test("generateMatchSql uses file_row_number + EXCLUDE for Parquet and QUALIFY fo
     },
   });
   assert.equal(bio, null);
+
+  const hdf5Sql = generateMatchSql({
+    path: "/tmp/pbmc.h5ad",
+    format: "hdf5",
+    match: {
+      type: "match",
+      path: "/tmp/pbmc.h5ad",
+      table: "obs",
+      kind: "value",
+      row: 1,
+      column: "cell_type",
+      value: "T-cell",
+      spans: [{ start: 0, end: 6 }],
+    },
+  });
+  assert.equal(hdf5Sql, null);
 });
 
 test("generateFileSql handles exact row IDs, truncation notes, and RE2 regex caveat", () => {

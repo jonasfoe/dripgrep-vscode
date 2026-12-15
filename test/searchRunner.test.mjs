@@ -398,6 +398,7 @@ test("computeFormatFilters computes -t/-T flags cleanly from defaults and exclus
       "sqlite",
       "xlsx",
       "duckdb",
+      "hdf5",
     ],
     excludeTypes: [],
     noneSelected: false,

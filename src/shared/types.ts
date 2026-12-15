@@ -14,6 +14,7 @@ export type DataFormat =
   | "xlsx"
   | "mysql"
   | "postgres"
+  | "hdf5"
   | "h5ad"
   | "zarr"
   | "vcf"
