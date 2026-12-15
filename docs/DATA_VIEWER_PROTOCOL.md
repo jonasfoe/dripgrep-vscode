@@ -81,4 +81,4 @@ vscode.commands.registerCommand(
 Users can override automatic viewer selection in VS Code settings:
 
 - `dripgrep.viewer`: `"auto"` (default, prefers `dripgrep.dripview` if compatible), an extension ID (`"publisher.name"`), `"command:<commandId>"`, or `"viewType:<customEditorViewType>"`.
-- `dripgrep.viewerByFormat`: Per-format overrides (e.g. `{ "parquet": "publisher.otherViewer", "h5ad": "viewType:h5web.viewer" }`).
+- `dripgrep.viewerByFormat`: Per-format overrides (e.g. `{ "parquet": "publisher.otherViewer", "hdf5": "viewType:h5web.viewer" }`).

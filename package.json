@@ -168,7 +168,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "Optional per-format data viewer overrides (e.g. {\"parquet\": \"dripgrep.dripview\", \"h5ad\": \"viewType:h5web.viewer\"})."
+          "description": "Optional per-format data viewer overrides (e.g. {\"parquet\": \"dripgrep.dripview\", \"hdf5\": \"viewType:h5web.viewer\"})."
         }
       }
     }

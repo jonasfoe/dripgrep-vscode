@@ -18,7 +18,6 @@ const FORMAT_CAPABILITIES: Record<string, FormatCapabilities> = {
   mysql: { duckdbQueryable: true, label: "mysql" },
   postgres: { duckdbQueryable: true, label: "postgres" },
   hdf5: { duckdbQueryable: false, label: "hdf5" },
-  h5ad: { duckdbQueryable: false, label: "h5ad" },
   zarr: { duckdbQueryable: false, label: "zarr" },
   vcf: { duckdbQueryable: false, label: "vcf" },
   bcf: { duckdbQueryable: false, label: "bcf" },

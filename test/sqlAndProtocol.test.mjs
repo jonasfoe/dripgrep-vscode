@@ -36,7 +36,6 @@ test("getFormatCapabilities separates DuckDB-queryable and search-only formats",
   assert.equal(getFormatCapabilities("arrow_ipc").label, "arrow");
   assert.equal(getFormatCapabilities("hdf5").duckdbQueryable, false);
   assert.equal(getFormatCapabilities("hdf5").label, "hdf5");
-  assert.equal(getFormatCapabilities("h5ad").duckdbQueryable, false);
   assert.equal(getFormatCapabilities("bam").duckdbQueryable, false);
   assert.equal(getFormatCapabilities("custom_bio").duckdbQueryable, false);
 });
@@ -228,22 +227,6 @@ test("generateMatchSql uses file_row_number + EXCLUDE for Parquet and QUALIFY fo
     },
   });
   assert.equal(meta, null);
-
-  const bio = generateMatchSql({
-    path: "/tmp/pbmc.h5ad",
-    format: "h5ad",
-    match: {
-      type: "match",
-      path: "/tmp/pbmc.h5ad",
-      table: "obs",
-      kind: "value",
-      row: 1,
-      column: "cell_type",
-      value: "T-cell",
-      spans: [{ start: 0, end: 6 }],
-    },
-  });
-  assert.equal(bio, null);
 
   const hdf5Sql = generateMatchSql({
     path: "/tmp/pbmc.h5ad",
@@ -460,9 +443,9 @@ test("discoverViewers and resolveViewer implement dataViewerDeepLink v1 priority
 
   // Explicit command: and viewType: overrides
   assert.deepEqual(
-    resolveViewer("h5ad", viewers, {
+    resolveViewer("hdf5", viewers, {
       viewer: "auto",
-      viewerByFormat: { h5ad: "viewType:h5web.viewer" },
+      viewerByFormat: { hdf5: "viewType:h5web.viewer" },
     }),
     { kind: "openWith", viewType: "h5web.viewer" }
   );
@@ -476,7 +459,7 @@ test("discoverViewers and resolveViewer implement dataViewerDeepLink v1 priority
 
   // Unsupported format falls back cleanly
   assert.deepEqual(
-    resolveViewer("h5ad", viewers, { viewer: "auto", viewerByFormat: {} }),
+    resolveViewer("hdf5", viewers, { viewer: "auto", viewerByFormat: {} }),
     { kind: "fallback" }
   );
 });

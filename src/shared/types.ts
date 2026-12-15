@@ -15,7 +15,6 @@ export type DataFormat =
   | "mysql"
   | "postgres"
   | "hdf5"
-  | "h5ad"
   | "zarr"
   | "vcf"
   | "bcf"
