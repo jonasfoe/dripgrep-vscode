@@ -12,6 +12,7 @@ const {
   DATA_SEARCH_SOURCE_PROTOCOL_VERSION,
   DATA_VIEWER_PROTOCOL_VERSION,
   DEFAULT_FORMAT_SPECS,
+  buildZipfsUri,
   discoverSearchSources,
   discoverViewers,
   fileResultKey,
@@ -20,6 +21,7 @@ const {
   getFormatCapabilities,
   inferArchiveType,
   isRemoteDbFormat,
+  isZipfsQueryableArchive,
   resolveViewer,
 } = require(path.join(vscodeDir, "dist", "core.cjs"));
 
@@ -786,4 +788,143 @@ test("generateMatchSql and generateFileSql handle table/sheet schema matches cle
   });
   assert.ok(fileSql);
   assert.match(fileSql.sql, /SELECT \*\nFROM read_xlsx\('\/tmp\/book\.xlsx', sheet = 'Orders'/);
+});
+
+test("inferArchiveType, isZipfsQueryableArchive, and buildZipfsUri handle .tacozip and zip:// URIs", () => {
+  assert.equal(inferArchiveType("/data/sentinel.tacozip"), "tacozip");
+  assert.equal(inferArchiveType("/data/run.mzpeak"), "mzpeak");
+  assert.equal(inferArchiveType("/data/bundle.zip"), "zip");
+  assert.equal(inferArchiveType("/data/bundle.tar"), "tar");
+  assert.equal(inferArchiveType("/data/bundle.tar.gz"), "tar.gz");
+
+  assert.equal(
+    isZipfsQueryableArchive("/data/bundle.zip", "parquet", ["a/data.parquet"]),
+    true
+  );
+  assert.equal(
+    isZipfsQueryableArchive("/data/run.mzpeak", "csv", ["meta.csv"]),
+    true
+  );
+  assert.equal(
+    isZipfsQueryableArchive("/data/eo.tacozip", "json", ["COLLECTION.json"]),
+    true
+  );
+  assert.equal(
+    isZipfsQueryableArchive("/data/bundle.zip", "xlsx", ["sheet.xlsx"]),
+    false
+  );
+  assert.equal(
+    isZipfsQueryableArchive("/data/bundle.tar", "parquet", ["data.parquet"]),
+    false
+  );
+  assert.equal(
+    isZipfsQueryableArchive("/data/bundle.tar.gz", "csv", ["data.csv"]),
+    false
+  );
+  assert.equal(
+    isZipfsQueryableArchive("/data/bundle.zip", "parquet", [
+      "inner.zip",
+      "data.parquet",
+    ]),
+    false
+  );
+
+  assert.equal(
+    buildZipfsUri("/tmp/run.tacozip", "/METADATA/samples.parquet"),
+    "zip:///tmp/run.tacozip!/METADATA/samples.parquet"
+  );
+  assert.equal(
+    buildZipfsUri("C:\\runs\\eo.tacozip", "\\METADATA\\samples.parquet"),
+    "zip://C:/runs/eo.tacozip!/METADATA/samples.parquet"
+  );
+});
+
+test("generateMatchSql and generateFileSql emit runnable zip:// SQL for zipfs archives", () => {
+  const pqMatch = {
+    type: "match",
+    path: "/data/eo.tacozip",
+    archive_path: ["METADATA/samples.parquet"],
+    table: null,
+    kind: "value",
+    row: 5,
+    column: "city",
+    value: "Berlin",
+    spans: [{ start: 0, end: 6 }],
+  };
+
+  const singlePq = generateMatchSql({
+    path: "/data/eo.tacozip",
+    archivePath: ["METADATA/samples.parquet"],
+    format: "parquet",
+    match: pqMatch,
+  });
+  assert.ok(singlePq);
+  assert.match(
+    singlePq.sql,
+    /^-- Archive member: \/data\/eo\.tacozip!\/METADATA\/samples\.parquet\n-- Requires DuckDB zipfs: INSTALL zipfs FROM community; LOAD zipfs; SET zipfs_split = '!\/';\n/
+  );
+  assert.match(
+    singlePq.sql,
+    /FROM read_parquet\('zip:\/\/\/data\/eo\.tacozip!\/METADATA\/samples\.parquet', file_row_number = true\)\nWHERE file_row_number = 5;/
+  );
+
+  const exactFilePq = generateFileSql({
+    path: "/data/eo.tacozip",
+    archivePath: ["METADATA/samples.parquet"],
+    format: "parquet",
+    matches: [pqMatch],
+    truncated: false,
+    pattern: "Berlin",
+    useRegex: false,
+    matchCase: false,
+    mode: "exact",
+  });
+  assert.ok(exactFilePq);
+  assert.match(
+    exactFilePq.sql,
+    /WHERE file_row_number IN \(5\);/
+  );
+
+  const fullFileCsv = generateFileSql({
+    path: "/data/bundle.zip",
+    archivePath: ["nested/users.csv"],
+    format: "csv",
+    matches: [
+      {
+        type: "match",
+        path: "/data/bundle.zip",
+        archive_path: ["nested/users.csv"],
+        table: null,
+        kind: "value",
+        row: 1,
+        column: "email",
+        value: "alice@example.org",
+        spans: [{ start: 0, end: 5 }],
+      },
+    ],
+    truncated: false,
+    pattern: "alice",
+    useRegex: false,
+    matchCase: false,
+    mode: "full_filter",
+  });
+  assert.ok(fullFileCsv);
+  assert.match(
+    fullFileCsv.sql,
+    /FROM read_csv_auto\('zip:\/\/\/data\/bundle\.zip!\/nested\/users\.csv'\)\nWHERE contains\(lower\(CAST\("email" AS VARCHAR\)\), lower\('alice'\)\);/
+  );
+
+  assert.equal(
+    generateFileSql({
+      path: "/data/bundle.tar",
+      archivePath: ["users.csv"],
+      format: "csv",
+      matches: [pqMatch],
+      truncated: false,
+      pattern: "Berlin",
+      useRegex: false,
+      matchCase: false,
+    }),
+    null
+  );
 });

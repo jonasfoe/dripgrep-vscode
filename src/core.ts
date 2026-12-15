@@ -25,10 +25,12 @@ export {
   discoverSearchSources,
 } from "./dbSourceProtocol";
 export {
+  buildZipfsUri,
   escapeSqlString,
   generateFileSql,
   generateMatchSql,
   isRemoteDbFormat,
+  isZipfsQueryableArchive,
   quoteIdent,
 } from "./sqlGenerator";
 export {

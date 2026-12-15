@@ -99,7 +99,7 @@ export function discoverViewers(
 }
 
 /**
- * Infer the archive container type (`"zip"`, `"mzpeak"`, `"tar"`, `"tar.gz"`, `"tar.zst"`)
+ * Infer the archive container type (`"zip"`, `"mzpeak"`, `"tacozip"`, `"tar"`, `"tar.gz"`, `"tar.zst"`)
  * from a file path, or `undefined` if the path is not a recognized archive extension.
  */
 export function inferArchiveType(filePath: string): string | undefined {
@@ -118,6 +118,9 @@ export function inferArchiveType(filePath: string): string | undefined {
   }
   if (lower.endsWith(".mzpeak")) {
     return "mzpeak";
+  }
+  if (lower.endsWith(".tacozip")) {
+    return "tacozip";
   }
   return undefined;
 }

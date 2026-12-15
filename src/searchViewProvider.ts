@@ -20,7 +20,11 @@ import {
   SearchRunner,
 } from "./searchRunner";
 import { DEFAULT_FORMAT_SPECS } from "./shared/formats";
-import { generateFileSql, generateMatchSql } from "./sqlGenerator";
+import {
+  generateFileSql,
+  generateMatchSql,
+  isZipfsQueryableArchive,
+} from "./sqlGenerator";
 import type {
   HostToWebviewMessage,
   MatchEvent,
@@ -492,10 +496,13 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
         }
 
         const sqlMode = msg.sqlMode ?? "exact";
-        const sqlRes = isArchive
-          ? undefined
-          : generateFileSql({
+        const canGenerateSql =
+          !isArchive ||
+          isZipfsQueryableArchive(msg.path, msg.format, msg.archivePath);
+        const sqlRes = canGenerateSql
+          ? generateFileSql({
               path: msg.path,
+              archivePath: msg.archivePath,
               format: msg.format,
               table: effectiveTable,
               matches: msg.matches,
@@ -506,7 +513,8 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
               mode: sqlMode,
               searchMode: msg.searchMode,
               whereValue: msg.whereValue,
-            });
+            })
+          : undefined;
 
         if (sqlRes?.approximate && sqlRes.warning) {
           void vscode.window.showWarningMessage(sqlRes.warning);
@@ -557,22 +565,18 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       }
 
       case "copySql": {
-        if (msg.archivePath?.length) {
-          void vscode.window.showInformationMessage(
-            "DuckDB SQL is not available for archive members yet."
-          );
-          break;
-        }
         const sqlRes =
           msg.scope === "match" && msg.matches.length === 1
             ? generateMatchSql({
                 path: msg.path,
+                archivePath: msg.archivePath,
                 format: msg.format,
                 table: msg.table,
                 match: msg.matches[0],
               })
             : generateFileSql({
                 path: msg.path,
+                archivePath: msg.archivePath,
                 format: msg.format,
                 table: msg.table,
                 matches: msg.matches,
@@ -587,7 +591,9 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
 
         if (!sqlRes) {
           void vscode.window.showInformationMessage(
-            `DuckDB SQL is not available for ${msg.format} matches.`
+            msg.archivePath?.length
+              ? "DuckDB SQL is not available for this archive member."
+              : `DuckDB SQL is not available for ${msg.format} matches.`
           );
           break;
         }

@@ -20,6 +20,7 @@ import type {
   WarningEvent,
   WebviewToHostMessage,
 } from "../shared/types";
+import { isZipfsQueryableArchive } from "../sqlGenerator";
 import { fileResultKey } from "../viewerProtocol";
 
 declare function acquireVsCodeApi(): {
@@ -1373,6 +1374,14 @@ function renderNoMatches(): void {
   resultsEl.replaceChildren(el("div", "empty-hint", "No results found."));
 }
 
+function rerunWithCompressedArchives(): void {
+  if (state.searchZip) return;
+  state.searchZip = true;
+  searchZipCheckbox.checked = true;
+  updateFilterToggleIndicator();
+  triggerSearchImmediate();
+}
+
 function renderWarnings(): void {
   if (state.warnings.length === 0) {
     warningsBox.classList.add("hidden");
@@ -1381,6 +1390,14 @@ function renderWarnings(): void {
   warningsBox.classList.remove("hidden");
   warningsBox.replaceChildren();
 
+  const compressedSkippedCount = state.warnings.filter(
+    (w) => w.code === "compressed_archive_skipped"
+  ).length;
+  const encryptedCount = state.warnings.filter(
+    (w) => w.code === "encrypted"
+  ).length;
+
+  const headerRow = el("div", "warnings-header-row");
   const header = document.createElement("button");
   header.type = "button";
   header.className = "warnings-header";
@@ -1389,7 +1406,26 @@ function renderWarnings(): void {
     state.warningsExpanded = !state.warningsExpanded;
     renderWarnings();
   });
-  warningsBox.appendChild(header);
+  headerRow.appendChild(header);
+
+  if (compressedSkippedCount > 0 && !state.searchZip) {
+    const rerunBtn = document.createElement("button");
+    rerunBtn.type = "button";
+    rerunBtn.className = "warning-action-btn";
+    rerunBtn.textContent = "Re-run with -z";
+    rerunBtn.title = `Enable compressed archive search (-z) for ${compressedSkippedCount} skipped archive${compressedSkippedCount === 1 ? "" : "s"}`;
+    rerunBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      rerunWithCompressedArchives();
+    });
+    headerRow.appendChild(rerunBtn);
+  } else if (encryptedCount > 0 && compressedSkippedCount === 0) {
+    headerRow.appendChild(
+      el("span", "warning-hint-badge", "encrypted (--password in CLI)")
+    );
+  }
+
+  warningsBox.appendChild(headerRow);
 
   if (state.warningsExpanded) {
     const list = el("div", "warnings-list");
@@ -1399,8 +1435,24 @@ function renderWarnings(): void {
         ? `${shortPath(w.path)}!/${w.archive_path.join("!/")}`
         : shortPath(w.path);
       const fullPath = fileResultKey(w.path, w.archive_path);
-      item.textContent = `${labelPath}: ${w.message}`;
-      item.title = `${fullPath}: ${w.message}`;
+      const textSpan = el("span", "warning-item-text", `${labelPath}: ${w.message}`);
+      textSpan.title = `${fullPath}: ${w.message}`;
+      item.appendChild(textSpan);
+
+      if (w.code === "compressed_archive_skipped" && !state.searchZip) {
+        const inlineBtn = document.createElement("button");
+        inlineBtn.type = "button";
+        inlineBtn.className = "warning-action-btn";
+        inlineBtn.textContent = "Re-run with -z";
+        inlineBtn.addEventListener("click", () => {
+          rerunWithCompressedArchives();
+        });
+        item.appendChild(inlineBtn);
+      } else if (w.code === "encrypted") {
+        item.appendChild(
+          el("span", "warning-hint-badge", "encrypted · pass --password in CLI")
+        );
+      }
       list.appendChild(item);
     }
     warningsBox.appendChild(list);
@@ -1430,6 +1482,7 @@ function isRemoteDbFormat(format: DataFormat): boolean {
 
 function renderSqlPopout(
   filePath: string,
+  archivePath: string[] | undefined,
   format: DataFormat,
   table: string | null,
   matches: MatchEvent[],
@@ -1438,11 +1491,23 @@ function renderSqlPopout(
 ): HTMLElement {
   const popout = el("div", "sql-popout");
   const isRemoteDb = isRemoteDbFormat(format);
+  const isZipArchive = Boolean(archivePath?.length);
+  const archiveFields = isZipArchive ? { archivePath } : {};
   const uniqueRows = new Set(
     matches
       .filter((m): m is Extract<MatchEvent, { kind: "value" }> => m.kind === "value")
       .map((m) => m.row)
   );
+
+  if (isZipArchive) {
+    popout.appendChild(
+      el(
+        "div",
+        "sql-popout-note",
+        "Uses DuckDB zip:// URI (requires zipfs extension)"
+      )
+    );
+  }
 
   // Variant 1: Exact matched rows (or WHERE filter for remote DBs)
   const exactSec = el("div", "sql-popout-section");
@@ -1474,6 +1539,7 @@ function renderSqlPopout(
       type: "copySql",
       scope: "file",
       path: filePath,
+      ...archiveFields,
       format,
       table,
       matches,
@@ -1497,6 +1563,7 @@ function renderSqlPopout(
     vscode.postMessage({
       type: "openFileMatches",
       path: filePath,
+      ...archiveFields,
       format,
       table,
       matches,
@@ -1539,6 +1606,7 @@ function renderSqlPopout(
         type: "copySql",
         scope: "file",
         path: filePath,
+        ...archiveFields,
         format,
         table,
         matches,
@@ -1562,6 +1630,7 @@ function renderSqlPopout(
       vscode.postMessage({
         type: "openFileMatches",
         path: filePath,
+        ...archiveFields,
         format,
         table,
         matches,
@@ -1686,6 +1755,9 @@ function renderOrUpdateFileGroup(groupKey: string): void {
 
   const caps = getFormatCapabilities(group.format);
   const isArchive = Boolean(group.archivePath?.length);
+  const canGenerateArchiveSql =
+    isArchive &&
+    isZipfsQueryableArchive(group.path, group.format, group.archivePath);
   const hasTableGrouping = group.matches.some((m) => m.table !== null);
   const hasQueryableMatches = group.matches.some((m) => m.kind !== "metadata");
   const hasValueMatches = group.matches.some((m) => m.kind === "value");
@@ -1720,7 +1792,7 @@ function renderOrUpdateFileGroup(groupKey: string): void {
 
   let actions: HTMLElement;
   if (!hasTableGrouping && caps.duckdbQueryable && hasQueryableMatches) {
-    if (isArchive) {
+    if (isArchive && !canGenerateArchiveSql) {
       actions = el("div", "file-actions");
       actions.appendChild(
         buildOpenMatchesButton(
@@ -1771,10 +1843,15 @@ function renderOrUpdateFileGroup(groupKey: string): void {
   headerRow.append(header, actions, formatBadge, countBadge);
   container.appendChild(headerRow);
 
-  if (!isArchive && !hasTableGrouping && state.openSqlPopoutKey === groupKey) {
+  if (
+    (!isArchive || canGenerateArchiveSql) &&
+    !hasTableGrouping &&
+    state.openSqlPopoutKey === groupKey
+  ) {
     container.appendChild(
       renderSqlPopout(
         group.path,
+        group.archivePath,
         group.format,
         null,
         group.matches,
@@ -1874,7 +1951,7 @@ function renderOrUpdateFileGroup(groupKey: string): void {
         const popKey = `${groupKey}::${tableName}`;
 
         if (caps.duckdbQueryable && tableHasQueryable) {
-          if (isArchive) {
+          if (isArchive && !canGenerateArchiveSql) {
             const tActions = el("div", "file-actions");
             tActions.appendChild(
               buildOpenMatchesButton(
@@ -1905,10 +1982,14 @@ function renderOrUpdateFileGroup(groupKey: string): void {
         );
         tableGroup.appendChild(tableHeader);
 
-        if (!isArchive && state.openSqlPopoutKey === popKey) {
+        if (
+          (!isArchive || canGenerateArchiveSql) &&
+          state.openSqlPopoutKey === popKey
+        ) {
           tableGroup.appendChild(
             renderSqlPopout(
               group.path,
+              group.archivePath,
               group.format,
               tableName,
               tableMatches,
@@ -2092,7 +2173,10 @@ function renderMatchRow(match: MatchEvent, groupFormat: DataFormat): HTMLElement
 
   item.appendChild(rowBtn);
 
-  if (caps.duckdbQueryable && match.kind !== "metadata" && !isArchive) {
+  const canGenerateRowSql =
+    !isArchive ||
+    isZipfsQueryableArchive(match.path, groupFormat, match.archive_path);
+  if (caps.duckdbQueryable && match.kind !== "metadata" && canGenerateRowSql) {
     const sqlBtn = document.createElement("button");
     sqlBtn.type = "button";
     sqlBtn.className = "row-action-btn";
@@ -2103,6 +2187,7 @@ function renderMatchRow(match: MatchEvent, groupFormat: DataFormat): HTMLElement
         type: "copySql",
         scope: "match",
         path: match.path,
+        ...archiveField,
         format: groupFormat,
         table: match.table,
         matches: [match],

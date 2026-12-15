@@ -47,7 +47,7 @@
 
 ## Features
 
-- **Broad format support** — Search Parquet, Arrow/Feather, DuckDB, SQLite, Excel (`.xlsx`), CSV/TSV, JSON/JSONL (`.gz`/`.zst`), `.tar`/`.zip`/`.mzpeak`, and opt-in compressed archives (`-z`).
+- **Broad format support** — Search Parquet, Arrow/Feather, DuckDB, SQLite, Excel (`.xlsx`), CSV/TSV, JSON/JSONL (`.gz`/`.zst`), `.tar`/`.zip`/`.mzpeak`/`.tacozip`, and opt-in compressed archives (`-z`).
 - **Schema, values & metadata** — Match column names (including nested paths), cell values, and file metadata in one search with `All` / `Schema` / `Values` / `Meta` scopes.
 - **Dedicated Data Search sidebar** — `Ctrl+Shift+F`-style view (`Ctrl+Shift+Alt+F`) with live results, regex, case matching, format toggles (`Formats ▾`), and column/folder filters (`⋯`).
 - **Typed `Col : Value` tracing** — Trace IDs, foreign keys, and exact values across numeric, boolean, and string columns in split `Col : Value` mode.

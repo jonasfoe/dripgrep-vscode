@@ -1,5 +1,56 @@
 import { getFormatCapabilities } from "./capabilities";
 import type { DataFormat, MatchEvent } from "./shared/types";
+import { inferArchiveType } from "./viewerProtocol";
+
+const ZIPFS_ARCHIVE_TYPES = new Set(["zip", "mzpeak", "tacozip"]);
+const ZIPFS_INNER_FORMATS = new Set<DataFormat>([
+  "parquet",
+  "csv",
+  "tsv",
+  "jsonl",
+  "json",
+]);
+
+export function isZipfsQueryableArchive(
+  filePath: string,
+  format: DataFormat,
+  archivePath?: readonly string[]
+): boolean {
+  if (!archivePath || archivePath.length !== 1 || !archivePath[0]) {
+    return false;
+  }
+  const archiveType = inferArchiveType(filePath);
+  if (!archiveType || !ZIPFS_ARCHIVE_TYPES.has(archiveType)) {
+    return false;
+  }
+  return ZIPFS_INNER_FORMATS.has(format);
+}
+
+export function buildZipfsUri(archivePath: string, memberPath: string): string {
+  const normArchive = archivePath.replace(/\\/g, "/");
+  const normMember = memberPath.replace(/\\/g, "/").replace(/^\/+/, "");
+  return `zip://${normArchive}!/${normMember}`;
+}
+
+function resolveArchiveSource(
+  filePath: string,
+  format: DataFormat,
+  archivePath?: readonly string[]
+): { sourcePath: string; headerPrefix: string } | null {
+  if (!archivePath || archivePath.length === 0) {
+    return { sourcePath: filePath, headerPrefix: "" };
+  }
+  if (!isZipfsQueryableArchive(filePath, format, archivePath)) {
+    return null;
+  }
+  const member = archivePath[0].replace(/\\/g, "/").replace(/^\/+/, "");
+  return {
+    sourcePath: buildZipfsUri(filePath, member),
+    headerPrefix:
+      `-- Archive member: ${filePath}!/${member}\n` +
+      `-- Requires DuckDB zipfs: INSTALL zipfs FROM community; LOAD zipfs; SET zipfs_split = '!/';\n`,
+  };
+}
 
 export interface SqlQueryResult {
   sql: string;
@@ -151,6 +202,7 @@ function buildPinnedSelect(
  */
 export function generateMatchSql(opts: {
   path: string;
+  archivePath?: readonly string[];
   format: DataFormat;
   table?: string | null;
   match: MatchEvent;
@@ -162,18 +214,27 @@ export function generateMatchSql(opts: {
   if (match.kind === "metadata") {
     return null;
   }
+  const archiveSource = resolveArchiveSource(
+    opts.path,
+    opts.format,
+    opts.archivePath
+  );
+  if (!archiveSource) {
+    return null;
+  }
+  const { sourcePath, headerPrefix } = archiveSource;
 
   const effectiveTable = match.table ?? opts.table;
 
   if (match.kind === "table") {
     const { header, from } = buildSourceClause(
-      opts.path,
+      sourcePath,
       opts.format,
       effectiveTable,
       false
     );
     return {
-      sql: `${header}SELECT *\nFROM ${from}\nLIMIT 100;`,
+      sql: `${headerPrefix}${header}SELECT *\nFROM ${from}\nLIMIT 100;`,
       approximate: false,
       truncated: false,
     };
@@ -181,14 +242,14 @@ export function generateMatchSql(opts: {
 
   if (match.kind === "schema") {
     const { header, from } = buildSourceClause(
-      opts.path,
+      sourcePath,
       opts.format,
       effectiveTable,
       false
     );
     const selectList = buildPinnedSelect([match.column]);
     return {
-      sql: `${header}SELECT ${selectList}\nFROM ${from}\nLIMIT 100;`,
+      sql: `${headerPrefix}${header}SELECT ${selectList}\nFROM ${from}\nLIMIT 100;`,
       approximate: false,
       truncated: false,
     };
@@ -196,7 +257,7 @@ export function generateMatchSql(opts: {
 
   if (isRemoteDbFormat(opts.format)) {
     const { header, from } = buildSourceClause(
-      opts.path,
+      sourcePath,
       opts.format,
       effectiveTable,
       false
@@ -204,14 +265,14 @@ export function generateMatchSql(opts: {
     const selectList = buildPinnedSelect([match.column]);
     const predicate = buildTypedEqPredicate(match.column, match.value, true);
     return {
-      sql: `${header}SELECT ${selectList}\nFROM ${from}\nWHERE ${predicate}\nLIMIT 200;`,
+      sql: `${headerPrefix}${header}SELECT ${selectList}\nFROM ${from}\nWHERE ${predicate}\nLIMIT 200;`,
       approximate: false,
       truncated: false,
     };
   }
 
   const { header, from } = buildSourceClause(
-    opts.path,
+    sourcePath,
     opts.format,
     effectiveTable,
     opts.format === "parquet"
@@ -220,7 +281,7 @@ export function generateMatchSql(opts: {
   if (opts.format === "parquet") {
     const selectList = buildPinnedSelect([match.column], ["file_row_number"]);
     return {
-      sql: `${header}SELECT file_row_number AS _row, ${selectList}\nFROM ${from}\nWHERE file_row_number = ${match.row};`,
+      sql: `${headerPrefix}${header}SELECT file_row_number AS _row, ${selectList}\nFROM ${from}\nWHERE file_row_number = ${match.row};`,
       approximate: false,
       truncated: false,
     };
@@ -228,7 +289,7 @@ export function generateMatchSql(opts: {
 
   const selectList = buildPinnedSelect([match.column]);
   return {
-    sql: `${header}SELECT row_number() OVER () - 1 AS _row, ${selectList}\nFROM ${from}\nQUALIFY _row = ${match.row};`,
+    sql: `${headerPrefix}${header}SELECT row_number() OVER () - 1 AS _row, ${selectList}\nFROM ${from}\nQUALIFY _row = ${match.row};`,
     approximate: false,
     truncated: false,
   };
@@ -240,6 +301,7 @@ export function generateMatchSql(opts: {
  */
 export function generateFileSql(opts: {
   path: string;
+  archivePath?: readonly string[];
   format: DataFormat;
   table?: string | null;
   matches: readonly MatchEvent[];
@@ -254,6 +316,15 @@ export function generateFileSql(opts: {
   if (!getFormatCapabilities(opts.format).duckdbQueryable) {
     return null;
   }
+  const archiveSource = resolveArchiveSource(
+    opts.path,
+    opts.format,
+    opts.archivePath
+  );
+  if (!archiveSource) {
+    return null;
+  }
+  const { sourcePath, headerPrefix } = archiveSource;
 
   const valueMatches = opts.matches.filter(
     (m): m is Extract<MatchEvent, { kind: "value" }> => m.kind === "value"
@@ -297,7 +368,7 @@ export function generateFileSql(opts: {
       return null;
     }
     const { header, from } = buildSourceClause(
-      opts.path,
+      sourcePath,
       opts.format,
       effectiveTable,
       false
@@ -306,7 +377,7 @@ export function generateFileSql(opts: {
       (opts.searchMode ?? "pattern") !== "where" && !opts.pattern.trim();
     const selectList = isUnfilteredBrowse ? "*" : buildPinnedSelect(hitColumns);
     return {
-      sql: `${header}SELECT ${selectList}\nFROM ${from}\nLIMIT 100;`,
+      sql: `${headerPrefix}${header}SELECT ${selectList}\nFROM ${from}\nLIMIT 100;`,
       approximate: false,
       truncated: false,
     };
@@ -314,7 +385,7 @@ export function generateFileSql(opts: {
 
   if (isRemoteDbFormat(opts.format)) {
     const { header, from } = buildSourceClause(
-      opts.path,
+      sourcePath,
       opts.format,
       effectiveTable,
       false
@@ -326,7 +397,7 @@ export function generateFileSql(opts: {
         buildTypedEqPredicate(col, rawVal, opts.matchCase)
       );
       return {
-        sql: `${header}SELECT ${selectList}\nFROM ${from}\nWHERE ${predicates.join("\n   OR ")}\nLIMIT 200;`,
+        sql: `${headerPrefix}${header}SELECT ${selectList}\nFROM ${from}\nWHERE ${predicates.join("\n   OR ")}\nLIMIT 200;`,
         approximate: false,
         truncated: false,
       };
@@ -357,7 +428,7 @@ export function generateFileSql(opts: {
       }
     }
     return {
-      sql: `${header}SELECT ${selectList}\nFROM ${from}\nWHERE ${predicates.join("\n   OR ")}\nLIMIT 200;`,
+      sql: `${headerPrefix}${header}SELECT ${selectList}\nFROM ${from}\nWHERE ${predicates.join("\n   OR ")}\nLIMIT 200;`,
       approximate: false,
       truncated: opts.truncated,
     };
@@ -375,7 +446,7 @@ export function generateFileSql(opts: {
       : undefined;
 
     const { header, from } = buildSourceClause(
-      opts.path,
+      sourcePath,
       opts.format,
       effectiveTable,
       opts.format === "parquet"
@@ -384,7 +455,7 @@ export function generateFileSql(opts: {
     if (opts.format === "parquet") {
       const selectList = buildPinnedSelect(hitColumns, ["file_row_number"]);
       return {
-        sql: `${header}${truncComment}SELECT file_row_number AS _row, ${selectList}\nFROM ${from}\nWHERE file_row_number IN (${rowList});`,
+        sql: `${headerPrefix}${header}${truncComment}SELECT file_row_number AS _row, ${selectList}\nFROM ${from}\nWHERE file_row_number IN (${rowList});`,
         approximate: false,
         truncated: opts.truncated,
         warning,
@@ -393,7 +464,7 @@ export function generateFileSql(opts: {
 
     const selectList = buildPinnedSelect(hitColumns);
     return {
-      sql: `${header}${truncComment}SELECT row_number() OVER () - 1 AS _row, ${selectList}\nFROM ${from}\nQUALIFY _row IN (${rowList});`,
+      sql: `${headerPrefix}${header}${truncComment}SELECT row_number() OVER () - 1 AS _row, ${selectList}\nFROM ${from}\nQUALIFY _row IN (${rowList});`,
       approximate: false,
       truncated: opts.truncated,
       warning,
@@ -402,7 +473,7 @@ export function generateFileSql(opts: {
 
   // mode === "full_filter"
   const { header, from } = buildSourceClause(
-    opts.path,
+    sourcePath,
     opts.format,
     effectiveTable,
     false
@@ -434,7 +505,7 @@ export function generateFileSql(opts: {
       ? "-- Note: nested column values are matched via CAST(... AS VARCHAR).\n"
       : "";
     return {
-      sql: `${header}${nestedComment}SELECT ${selectList}\nFROM ${from}\nWHERE ${predicates.join("\n   OR ")};`,
+      sql: `${headerPrefix}${header}${nestedComment}SELECT ${selectList}\nFROM ${from}\nWHERE ${predicates.join("\n   OR ")};`,
       approximate: hasNested,
       truncated: false,
       warning: hasNested
@@ -464,7 +535,7 @@ export function generateFileSql(opts: {
       "-- Approximate full-file filter: DuckDB uses RE2 regexp_matches(),\n" +
       "-- which may differ from dripgrep (Rust regex) on Unicode classes (\\w, \\b) or nested types.\n";
     return {
-      sql: `${header}${comment}SELECT ${selectList}\nFROM ${from}\nWHERE ${whereClause};`,
+      sql: `${headerPrefix}${header}${comment}SELECT ${selectList}\nFROM ${from}\nWHERE ${whereClause};`,
       approximate: true,
       truncated: false,
       warning:
@@ -476,7 +547,7 @@ export function generateFileSql(opts: {
     ? "-- Note: nested column values are matched via CAST(... AS VARCHAR).\n"
     : "";
   return {
-    sql: `${header}${nestedComment}SELECT ${selectList}\nFROM ${from}\nWHERE ${whereClause};`,
+    sql: `${headerPrefix}${header}${nestedComment}SELECT ${selectList}\nFROM ${from}\nWHERE ${whereClause};`,
     approximate: hasNested,
     truncated: false,
     warning: hasNested
