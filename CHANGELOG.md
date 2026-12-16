@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
 ### Added
 - **HDF5 search-only format registration (`.h5`, `.hdf5`, `.h5ad`, `.h5mu`, `.loom`, `.nc`):** Added `hdf5` fallback format specs and non-DuckDB capability routing in the DripGrep sidebar and SQL generators.
 - **Runnable `zip://` SQL for ZIP/container archive members:** `SQL ▾` and match-row `SQL` buttons now generate runnable DuckDB `zip://` queries (for `zipfs`) on Parquet, CSV, TSV, JSONL, and JSON entries inside `.zip`, `.mzpeak`, and `.tacozip` containers.
