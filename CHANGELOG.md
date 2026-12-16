@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Runnable `zip://` SQL for ZIP/container archive members:** `SQL ▾` and match-row `SQL` buttons now generate runnable DuckDB `zip://` queries (for `zipfs`) on Parquet, CSV, TSV, JSONL, and JSON entries inside `.zip`, `.mzpeak`, and `.tacozip` containers.
 - **Inline `-z` prompt & `.tacozip` archive routing:** Surfaces a one-click **Re-run with -z** button in the warnings bar when compressed archives are skipped, flags encrypted-member warnings, and recognizes `.tacozip` containers in `dataViewerDeepLink`.
 
+### Changed
+- **Bundled `dripgrep v0.5.0`:** Ships the `dripgrep v0.5.0` search engine (pure-Rust HDF5 `.h5`/`.h5ad`/`.h5mu`/`.loom`/`.nc` search, TACO `.tacozip` container traversal, `--binary-as-utf8`, and Parquet row-group min/max, Bloom filter, and dictionary pruning).
+
 ## [0.3.0] - 2026-12-09
 
 ### Added
