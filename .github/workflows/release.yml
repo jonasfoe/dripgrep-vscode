@@ -192,7 +192,17 @@ jobs:
               tar -xzf "$archive" -C bin "${{ matrix.bin_name }}"
               ;;
             *.zip)
-              unzip -oj "$archive" "${{ matrix.bin_name }}" -d bin
+              PY=$(command -v python3 >/dev/null 2>&1 && echo python3 || echo python)
+              "$PY" -c '
+          import os, shutil, sys, zipfile
+          archive, target = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(archive, "r") as zf:
+              matches = [n for n in zf.namelist() if os.path.basename(n) == target]
+              if len(matches) != 1:
+                  raise RuntimeError(f"Expected 1 entry matching {target} in {archive}, found {matches}")
+              with zf.open(matches[0]) as src, open(os.path.join("bin", target), "wb") as dst:
+                  shutil.copyfileobj(src, dst)
+          ' "$archive" "${{ matrix.bin_name }}"
               ;;
             *)
               echo "Unexpected archive format: $archive"
