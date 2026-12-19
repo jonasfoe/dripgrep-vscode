@@ -106,6 +106,7 @@ test("package.json declares lazy mcpServerDefinitionProviders without onStartupF
       ?.default,
     true
   );
+  assert.equal(pkg.capabilities?.agentsWindow?.supported, true);
 });
 
 test("live stdio MCP smoke test against sibling dripgrep binary (when built)", async (t) => {

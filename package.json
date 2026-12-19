@@ -54,6 +54,11 @@
   "extensionKind": [
     "workspace"
   ],
+  "capabilities": {
+    "agentsWindow": {
+      "supported": true
+    }
+  },
   "activationEvents": [
     "onView:dripgrep.searchView",
     "onCommand:dripgrep.focusSearch",
