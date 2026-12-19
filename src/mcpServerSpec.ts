@@ -14,15 +14,15 @@ export interface McpServerSpec {
   label: string;
   command: string;
   args: string[];
-  cwd?: string;
   version: string;
 }
 
 /**
  * Build a workspace-confined stdio MCP server launch specification for `dripgrep --mcp`.
  * When `workspaceFolders` is non-empty, roots are pinned via `--mcp-root`; otherwise a dynamic
- * spec (`args: ["--mcp"]`, no fixed `cwd`) is returned so hosts like the VS Code Agents window
- * supply workspace roots via MCP `roots/list` (falling back to the spawned process `cwd`).
+ * spec (`args: ["--mcp"]`) is returned so hosts like the VS Code Agents window supply workspace
+ * roots via MCP `roots/list`. `cwd` is intentionally omitted for full compatibility with Copilot
+ * and Agents window `.mcp.json` migration.
  * Returns `null` when disabled or when no binary is resolved.
  */
 export function buildMcpServerSpec(
@@ -56,7 +56,6 @@ export function buildMcpServerSpec(
     label: DRIPGREP_MCP_LABEL,
     command: binaryPath,
     args,
-    cwd: roots.length > 0 ? roots[0] : undefined,
     version: `${input.extensionVersion}-${hash}`,
   };
 }

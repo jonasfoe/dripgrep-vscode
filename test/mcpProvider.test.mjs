@@ -61,7 +61,7 @@ test("buildMcpServerSpec returns a dynamic spec when no workspace folders are op
   assert.equal(dynA.label, DRIPGREP_MCP_LABEL);
   assert.equal(dynA.command, "/opt/bin/dripgrep");
   assert.deepEqual(dynA.args, ["--mcp"]);
-  assert.equal(dynA.cwd, undefined);
+  assert.equal("cwd" in dynA, false);
   assert.match(dynA.version, /^0\.4\.0-[0-9a-f]{8}$/);
   assert.equal(dynA.version, dynASame?.version);
   assert.notEqual(dynA.version, pinned?.version);
@@ -96,7 +96,7 @@ test("buildMcpServerSpec constructs multi-root args and deterministic version ha
   assert.ok(specA);
   assert.equal(specA.label, DRIPGREP_MCP_LABEL);
   assert.equal(specA.command, "/opt/bin/dripgrep");
-  assert.equal(specA.cwd, "/ws/one");
+  assert.equal("cwd" in specA, false);
   assert.deepEqual(specA.args, [
     "--mcp",
     "--mcp-root",
@@ -157,7 +157,6 @@ test("live stdio MCP smoke test against sibling dripgrep binary (when built)", a
 
     const output = await new Promise((resolve, reject) => {
       const child = spawn(spec.command, spec.args, {
-        cwd: spec.cwd,
         stdio: ["pipe", "pipe", "pipe"],
       });
       let stdout = "";

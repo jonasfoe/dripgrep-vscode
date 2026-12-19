@@ -61,9 +61,6 @@ export function registerDripGrepMcpProvider(
         {},
         spec.version
       );
-      if (spec.cwd) {
-        def.cwd = vscode.Uri.file(spec.cwd);
-      }
       return [def];
     },
   };
