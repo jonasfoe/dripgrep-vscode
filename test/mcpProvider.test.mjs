@@ -15,7 +15,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 
-test("buildMcpServerSpec handles disabled, missing binary, and empty roots", () => {
+test("buildMcpServerSpec handles disabled and missing binary", () => {
   assert.equal(DRIPGREP_MCP_PROVIDER_ID, "dripgrep.mcp");
   assert.equal(
     buildMcpServerSpec({
@@ -35,15 +35,36 @@ test("buildMcpServerSpec handles disabled, missing binary, and empty roots", () 
     }),
     null
   );
-  assert.equal(
-    buildMcpServerSpec({
-      enabled: true,
-      binaryPath: "/usr/bin/dripgrep",
-      workspaceFolders: [],
-      extensionVersion: "0.4.0",
-    }),
-    null
-  );
+});
+
+test("buildMcpServerSpec returns a dynamic spec when no workspace folders are open", () => {
+  const dynA = buildMcpServerSpec({
+    enabled: true,
+    binaryPath: "/opt/bin/dripgrep",
+    workspaceFolders: [],
+    extensionVersion: "0.4.0",
+  });
+  const dynASame = buildMcpServerSpec({
+    enabled: true,
+    binaryPath: "/opt/bin/dripgrep",
+    workspaceFolders: ["  "],
+    extensionVersion: "0.4.0",
+  });
+  const pinned = buildMcpServerSpec({
+    enabled: true,
+    binaryPath: "/opt/bin/dripgrep",
+    workspaceFolders: ["/ws/one"],
+    extensionVersion: "0.4.0",
+  });
+
+  assert.ok(dynA);
+  assert.equal(dynA.label, DRIPGREP_MCP_LABEL);
+  assert.equal(dynA.command, "/opt/bin/dripgrep");
+  assert.deepEqual(dynA.args, ["--mcp"]);
+  assert.equal(dynA.cwd, undefined);
+  assert.match(dynA.version, /^0\.4\.0-[0-9a-f]{8}$/);
+  assert.equal(dynA.version, dynASame?.version);
+  assert.notEqual(dynA.version, pinned?.version);
 });
 
 test("buildMcpServerSpec constructs multi-root args and deterministic version hash", () => {

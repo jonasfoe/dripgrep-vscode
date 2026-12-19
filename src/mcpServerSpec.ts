@@ -14,13 +14,16 @@ export interface McpServerSpec {
   label: string;
   command: string;
   args: string[];
-  cwd: string;
+  cwd?: string;
   version: string;
 }
 
 /**
  * Build a workspace-confined stdio MCP server launch specification for `dripgrep --mcp`.
- * Returns `null` when disabled, when no binary is resolved, or when no local workspace folder is open.
+ * When `workspaceFolders` is non-empty, roots are pinned via `--mcp-root`; otherwise a dynamic
+ * spec (`args: ["--mcp"]`, no fixed `cwd`) is returned so hosts like the VS Code Agents window
+ * supply workspace roots via MCP `roots/list` (falling back to the spawned process `cwd`).
+ * Returns `null` when disabled or when no binary is resolved.
  */
 export function buildMcpServerSpec(
   input: BuildMcpServerSpecInput
@@ -35,18 +38,17 @@ export function buildMcpServerSpec(
   const roots = input.workspaceFolders
     .map((dir) => dir.trim())
     .filter((dir) => dir.length > 0);
-  if (roots.length === 0) {
-    return null;
-  }
 
   const args = ["--mcp"];
   for (const root of roots) {
     args.push("--mcp-root", root);
   }
 
+  const hashPayload =
+    roots.length > 0 ? [binaryPath, ...roots] : [binaryPath, "dynamic"];
   const hash = crypto
     .createHash("sha256")
-    .update(JSON.stringify([binaryPath, ...roots]))
+    .update(JSON.stringify(hashPayload))
     .digest("hex")
     .slice(0, 8);
 
@@ -54,7 +56,7 @@ export function buildMcpServerSpec(
     label: DRIPGREP_MCP_LABEL,
     command: binaryPath,
     args,
-    cwd: roots[0],
+    cwd: roots.length > 0 ? roots[0] : undefined,
     version: `${input.extensionVersion}-${hash}`,
   };
 }
