@@ -1,7 +1,7 @@
 {
   "name": "dripgrep",
   "displayName": "DripGrep — Data Search",
-  "description": "Fast regex and schema search across Parquet, Arrow/Feather, and structured data files, powered by dripgrep",
+  "description": "Fast regex and schema search across Parquet, DuckDB, SQLite, Excel, and structured data files — with a built-in read-only MCP server.",
   "version": "0.4.0",
   "publisher": "dripgrep",
   "license": "MIT",
@@ -19,11 +19,12 @@
     "url": "https://github.com/jonasfoe/dripgrep-vscode/issues"
   },
   "engines": {
-    "vscode": "^1.100.0"
+    "vscode": "^1.101.0"
   },
   "categories": [
-    "Other",
-    "Data Science"
+    "Data Science",
+    "AI",
+    "Other"
   ],
   "keywords": [
     "parquet",
@@ -37,6 +38,11 @@
     "postgresql",
     "data search",
     "ripgrep",
+    "mcp",
+    "mcp server",
+    "data mcp",
+    "parquet mcp",
+    "copilot",
     "dripgrep",
     "dripview",
     "dripdb",
@@ -55,6 +61,12 @@
     "onCommand:dripgrep.searchSchema"
   ],
   "contributes": {
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "dripgrep.mcp",
+        "label": "DripGrep Data Search"
+      }
+    ],
     "viewsContainers": {
       "activitybar": [
         {
@@ -114,6 +126,11 @@
           "type": "string",
           "default": "",
           "description": "Optional path to the dripgrep CLI binary. Leave empty for automatic discovery."
+        },
+        "dripgrep.enableMcpServer": {
+          "type": "boolean",
+          "default": true,
+          "description": "Expose the bundled dripgrep binary as a read-only, workspace-confined stdio MCP server (ripgrep for structured data & schemas: catalog, search, where) for VS Code Copilot and MCP agents."
         },
         "dripgrep.maxMatchesPerFile": {
           "type": "number",

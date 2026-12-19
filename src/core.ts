@@ -1,3 +1,10 @@
+export {
+  buildMcpServerSpec,
+  DRIPGREP_MCP_LABEL,
+  DRIPGREP_MCP_PROVIDER_ID,
+  type BuildMcpServerSpecInput,
+  type McpServerSpec,
+} from "./mcpServerSpec";
 export { resolveBinary } from "./binaryResolver";
 export {
   buildArgs,

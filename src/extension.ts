@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { registerDripGrepMcpProvider } from "./mcpServerProvider";
 import { DripGrepSearchViewProvider } from "./searchViewProvider";
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -72,12 +73,15 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   );
 
+  const mcpRegistration = registerDripGrepMcpProvider(context);
+
   context.subscriptions.push(
     viewRegistration,
     focusCmd,
     searchInFolderCmd,
     searchWhereCmd,
     searchSchemaCmd,
+    mcpRegistration,
     provider
   );
 }

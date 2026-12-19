@@ -18,6 +18,7 @@
     <a href="#features"><img src="https://img.shields.io/badge/.gz_Streams-64748B?style=flat-square" alt="Gzip Streams" /></a>
     <a href="https://marketplace.visualstudio.com/items?itemName=dripgrep.dripdb"><img src="https://img.shields.io/badge/MySQL_(DripDB)-4479A1?style=flat-square" alt="MySQL via DripDB" /></a>
     <a href="https://marketplace.visualstudio.com/items?itemName=dripgrep.dripdb"><img src="https://img.shields.io/badge/PostgreSQL_(DripDB)-4169E1?style=flat-square" alt="PostgreSQL via DripDB" /></a>
+    <a href="#ai-coding-agents-built-in-mcp"><img src="https://img.shields.io/badge/MCP_Server_(Read--Only)-10B981?style=flat-square" alt="Built-in Read-Only MCP Server" /></a>
     <a href="#features"><img src="https://img.shields.io/badge/%2B_more…-06B6D4?style=flat-square" alt="and many more" /></a>
   </p>
   <p>
@@ -53,7 +54,20 @@
 - **Typed `Col : Value` tracing** — Trace IDs, foreign keys, and exact values across numeric, boolean, and string columns in split `Col : Value` mode.
 - **Deep-link viewer handover & SQL** — Click any match to jump straight to the table, row, and column in **DripView**, or copy/run exact DuckDB queries from **`SQL ▾`**.
 - **Optional live database search** — Automatically integrates with **DripDB** to search cached MySQL & PostgreSQL schemas and run parameterized `Col : Value` lookups.
+- **Built-in read-only MCP server** — Automatically registers the bundled `dripgrep` binary as a workspace-confined stdio MCP server (`catalog`, `search`, `where`) for Copilot and MCP agents.
 - **Zero-setup native engine** — Bundles the native Rust `dripgrep` binary for your OS and architecture automatically.
+
+## AI Coding Agents (Built-in MCP)
+
+DripGrep automatically registers its bundled `dripgrep` binary as a **read-only stdio MCP server** (`DripGrep Data Search`) for VS Code Copilot and MCP agents — giving them **`ripgrep` for structured data and schemas** with zero extra setup:
+
+- **`catalog`** — Fast, zero-scan map of data files, tables/sheets, sizes, cheap row counts (Parquet, DuckDB, HDF5), and column schemas.
+- **`search`** — Regex or literal search across table/sheet names, column/nested field names, text cell values, and file metadata.
+- **`where`** — Typed `COLUMN_GLOB:VALUE` predicates (ANDed per row) for tracing IDs and values across numeric, boolean, and string columns.
+
+**Local, private & easy to disable:** Runs strictly locally with zero network access and zero writes (`readOnlyHint: true`), canonicalizes and confines every path to your open workspace folder(s) (`--mcp-root`), activates lazily only when an MCP client requests it, and can be turned off anytime via `"dripgrep.enableMcpServer": false`.
+
+> **Using external agents (Claude Code, Cursor, Codex, Antigravity)?** Run `dripgrep --mcp --mcp-root /path/to/workspace` (or `uvx dripgrep --mcp`), or install the CLI skill at [`skills/dripgrep/SKILL.md`](https://github.com/jonasfoe/dripgrep/blob/main/skills/dripgrep/SKILL.md).
 
 ## Drip Ecosystem
 
