@@ -40,6 +40,7 @@
     "ripgrep",
     "mcp",
     "mcp server",
+    "model context protocol",
     "data mcp",
     "parquet mcp",
     "copilot",
