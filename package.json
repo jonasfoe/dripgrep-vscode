@@ -60,6 +60,7 @@
     }
   },
   "activationEvents": [
+    "onStartupFinished",
     "onView:dripgrep.searchView",
     "onCommand:dripgrep.focusSearch",
     "onCommand:dripgrep.searchInFolder",

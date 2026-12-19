@@ -110,7 +110,7 @@ test("buildMcpServerSpec constructs multi-root args and deterministic version ha
   assert.notEqual(specA.version, specOtherBin?.version);
 });
 
-test("package.json declares lazy mcpServerDefinitionProviders without onStartupFinished", () => {
+test("package.json declares mcpServerDefinitionProviders, Agents window support, and onStartupFinished", () => {
   const pkg = JSON.parse(
     fs.readFileSync(path.join(repoRoot, "package.json"), "utf8")
   );
@@ -120,7 +120,7 @@ test("package.json declares lazy mcpServerDefinitionProviders without onStartupF
   ]);
   assert.equal(
     (pkg.activationEvents ?? []).includes("onStartupFinished"),
-    false
+    true
   );
   assert.equal(
     pkg.contributes?.configuration?.properties?.["dripgrep.enableMcpServer"]
