@@ -5,7 +5,7 @@
     <code>Ctrl+Shift+F</code> for your datasets, with a little extra drip — powered by the <a href="https://github.com/jonasfoe/dripgrep"><code>dripgrep</code></a> CLI (<code>dripgrep --json</code>).
   </p>
   <p>
-    <strong>Lightweight by design:</strong> lazy-activated, no Python or external runtimes, no telemetry, and leaves your built-in <code>Ctrl+Shift+F</code> untouched.
+    <strong>Lightweight by design:</strong> zero startup overhead, on-demand binary, no Python or external runtimes, no telemetry, and leaves your built-in <code>Ctrl+Shift+F</code> untouched.
   </p>
   <p>
     <a href="#features"><img src="https://img.shields.io/badge/Parquet-50ABF1?style=flat-square" alt="Apache Parquet" /></a>
