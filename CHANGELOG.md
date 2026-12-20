@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-20
+
 ### Added
-- **Built-in read-only MCP server:** Automatically registers the bundled `dripgrep` binary as a workspace-confined stdio MCP server (`catalog`, `search`, `where`) for VS Code Copilot, Agents window, and MCP agents, controlled by `dripgrep.enableMcpServer` (default `true`).
+- **Built-in read-only MCP server:** Automatically registers the bundled `dripgrep` binary as a workspace-confined stdio MCP server (`catalog`, `head`, `search`, `where`) for VS Code Copilot, Agents window, and MCP agents, controlled by `dripgrep.enableMcpServer` (default `true`).
+
+### Changed
+- **Bundled `dripgrep v0.6.0`:** Ships the `dripgrep v0.6.0` search engine (first-N-rows `--head` preview and universal `--table` glob filtering, metadata-fast `--catalog`, read-only stdio `--mcp` server with dynamic `roots/list`, and pure-Rust `.7z`/`.tar.bz2`/`.tar.xz` archive support).
 
 ## [0.4.0] - 2026-12-16
 
