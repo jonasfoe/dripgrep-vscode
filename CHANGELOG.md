@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-20
+
+### Changed
+- **Bundled `dripgrep v0.7.0`:** Ships `dripgrep v0.7.0` (direct `archive!/member` path targeting in CLI & MCP, `-l` / `--count` pipeline output flags, and MCP `output_mode: "files" | "count"` on `search` and `where`).
+
 ## [0.5.0] - 2026-12-20
 
 ### Added
