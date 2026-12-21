@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-21
+
+### Changed
+- **Bundled `dripgrep v0.7.1`:** Ships `dripgrep v0.7.1` (MCP lower-bound labeling for capped `count` and `matches` results, plus clarified `count` and CSV/TSV `catalog` schemas).
+
 ## [0.5.1] - 2026-12-20
 
 ### Changed
