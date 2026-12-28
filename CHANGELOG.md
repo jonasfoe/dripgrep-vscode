@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Match Whole Word (`Ab`), file globs (`-g`), and hidden files (`--hidden`):** Added the inline **`Ab`** whole-word toggle between `Aa` and `.*` (pattern mode), a comma-separated **files / globs** input (supporting `!` negation) and **Search hidden files** toggle in the `⋯` filters panel, and the `dripgrep.searchHidden` setting (default `false`).
 - **Warning badges for new `dripgrep` warning codes:** Added `permission_denied`, `unsupported_format`, and `excluded_by_filter` warning codes and concise inline badges in the warnings panel (alongside the existing **Re-run with -z** prompt, which now also handles top-level compressed archives).
 
 ### Changed

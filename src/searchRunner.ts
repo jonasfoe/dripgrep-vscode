@@ -45,6 +45,7 @@ export interface BuildArgsOptions {
   noText?: boolean;
   allTypes?: boolean;
   searchZip?: boolean;
+  searchHidden?: boolean;
 }
 
 /**
@@ -68,6 +69,10 @@ export function buildArgs(
   } else {
     if (!request.useRegex) {
       args.push("-F");
+    }
+
+    if (request.matchWholeWord) {
+      args.push("-w");
     }
 
     if (request.scope === "schema") {
@@ -98,6 +103,20 @@ export function buildArgs(
 
   if (request.respectGitignore) {
     args.push("--respect-gitignore");
+  }
+
+  if (request.searchHidden ?? options.searchHidden) {
+    args.push("--hidden");
+  }
+
+  if (request.fileGlobs) {
+    const globs = request.fileGlobs
+      .split(",")
+      .map((g) => g.trim())
+      .filter(Boolean);
+    for (const glob of globs) {
+      args.push("-g", glob);
+    }
   }
 
   if (request.noText ?? options.noText) {

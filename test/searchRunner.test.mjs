@@ -181,6 +181,58 @@ test("buildArgs constructs expected dripgrep CLI flags and -- separator", () => 
   ]);
 });
 
+test("buildArgs passes -w, -g file globs, and --hidden when enabled", () => {
+  const patternArgs = buildArgs(
+    {
+      searchId: 2,
+      pattern: "US",
+      matchCase: true,
+      matchWholeWord: true,
+      useRegex: true,
+      scope: "all",
+      columns: "",
+      folderFilter: "",
+      fileGlobs: "*.parquet, !*backup* , ",
+      respectGitignore: false,
+      searchHidden: true,
+    },
+    ["/tmp/data"]
+  );
+  assert.deepEqual(patternArgs, [
+    "--json",
+    "-w",
+    "--hidden",
+    "-g",
+    "*.parquet",
+    "-g",
+    "!*backup*",
+    "--",
+    "US",
+    "/tmp/data",
+  ]);
+
+  const whereArgs = buildArgs(
+    {
+      searchId: 3,
+      mode: "where",
+      pattern: "",
+      whereColumn: "id",
+      whereValue: "42",
+      matchCase: true,
+      matchWholeWord: true,
+      useRegex: true,
+      scope: "all",
+      columns: "",
+      folderFilter: "",
+      respectGitignore: false,
+    },
+    ["/tmp/data"],
+    { searchHidden: true }
+  );
+  assert.equal(whereArgs.includes("-w"), false);
+  assert.equal(whereArgs.includes("--hidden"), true);
+});
+
 test("buildArgs respects matchCase, fixed strings, and schema-only scope", () => {
   const args = buildArgs(
     {

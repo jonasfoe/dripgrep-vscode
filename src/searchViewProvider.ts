@@ -249,6 +249,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       binaryPath: cfg.get<string>("binaryPath", ""),
       maxMatchesPerFile: cfg.get<number>("maxMatchesPerFile", 200),
       respectGitignore: cfg.get<boolean>("respectGitignore", false),
+      searchHidden: cfg.get<boolean>("searchHidden", false),
       noText: cfg.get<boolean>("noText", false),
       allTypes: cfg.get<boolean>("allTypes", false),
       searchZip: cfg.get<boolean>("searchZip", false),
@@ -293,6 +294,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
           type: "init",
           defaults: {
             respectGitignore: cfg.respectGitignore,
+            searchHidden: cfg.searchHidden,
             maxMatchesPerFile: cfg.maxMatchesPerFile,
             noText: cfg.noText,
             allTypes: cfg.allTypes,
@@ -736,6 +738,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
         noText: request.noText ?? cfg.noText,
         allTypes: request.allTypes ?? cfg.allTypes,
         searchZip: request.searchZip ?? cfg.searchZip,
+        searchHidden: request.searchHidden ?? cfg.searchHidden,
       });
 
       const resolvedCmd = binResult.resolved.command;

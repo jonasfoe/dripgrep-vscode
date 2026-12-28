@@ -165,11 +165,14 @@ export interface SearchRequest {
   whereColumn?: string;
   whereValue?: string;
   matchCase: boolean;
+  matchWholeWord?: boolean;
   useRegex: boolean;
   scope: SearchScope;
   columns: string;
   folderFilter: string;
+  fileGlobs?: string;
   respectGitignore: boolean;
+  searchHidden?: boolean;
   noText?: boolean;
   allTypes?: boolean;
   searchZip?: boolean;
@@ -249,6 +252,7 @@ export type WebviewToHostMessage =
 
 export interface InitDefaults {
   respectGitignore: boolean;
+  searchHidden: boolean;
   maxMatchesPerFile: number;
   noText: boolean;
   allTypes: boolean;

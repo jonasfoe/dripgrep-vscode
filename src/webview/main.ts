@@ -54,12 +54,16 @@ const state = {
   whereColumn: "",
   whereValue: "",
   matchCase: false,
+  matchWholeWord: false,
   useRegex: true,
   scope: "all" as SearchScope,
   columns: "",
   folderFilter: "",
+  fileGlobs: "",
   respectGitignore: false,
   defaultRespectGitignore: false,
+  searchHidden: false,
+  defaultSearchHidden: false,
   noText: false,
   allTypes: false,
   defaultAllTypes: false,
@@ -123,9 +127,10 @@ searchInput.placeholder = "Search data (schema & text values)";
 searchInput.setAttribute("aria-label", "Search data pattern");
 
 const matchCaseBtn = toggleButton("Aa", "Match Case", false);
+const wholeWordBtn = toggleButton("Ab", "Match Whole Word (-w)", false);
 const regexBtn = toggleButton(".*", "Use Regular Expression", true);
 const toggleGroup = el("div", "input-toggles");
-toggleGroup.append(matchCaseBtn, regexBtn);
+toggleGroup.append(matchCaseBtn, wholeWordBtn, regexBtn);
 
 inputWrap.append(searchInput, toggleGroup);
 
@@ -223,6 +228,16 @@ folderInput.className = "filter-input";
 folderInput.placeholder = "e.g. data/ or testdata/userdata1.parquet";
 folderField.appendChild(folderInput);
 
+const globField = el("label", "filter-field");
+globField.appendChild(
+  el("span", "filter-label", "files / globs to include or exclude (-g)")
+);
+const globInput = document.createElement("input");
+globInput.type = "text";
+globInput.className = "filter-input";
+globInput.placeholder = "e.g. *.parquet, !*backup*";
+globField.appendChild(globInput);
+
 const maxMatchesField = el("label", "filter-field");
 maxMatchesField.appendChild(
   el("span", "filter-label", "max matches per file (-m)")
@@ -247,7 +262,7 @@ allTypesLabel.append(
 
 const searchZipLabel = el("label", "checkbox-row");
 searchZipLabel.title =
-  "Search inside compressed archives (Deflate/Zstd/encrypted .zip, .tar.gz/.tgz, .tar.zst/.tzst) (-z / --search-zip)";
+  "Search inside compressed archives (Deflate/Zstd/encrypted .zip, .tar.gz/.tgz, .tar.zst/.tzst, .tar.bz2, .tar.xz, .7z) (-z / --search-zip)";
 const searchZipCheckbox = document.createElement("input");
 searchZipCheckbox.type = "checkbox";
 searchZipLabel.append(
@@ -260,13 +275,22 @@ const gitignoreCheckbox = document.createElement("input");
 gitignoreCheckbox.type = "checkbox";
 gitignoreLabel.append(gitignoreCheckbox, document.createTextNode("Respect .gitignore"));
 
+const hiddenLabel = el("label", "checkbox-row");
+hiddenLabel.title =
+  "Also search hidden files and dot-directories like .cache or .dvc (skips .git) (--hidden)";
+const hiddenCheckbox = document.createElement("input");
+hiddenCheckbox.type = "checkbox";
+hiddenLabel.append(hiddenCheckbox, document.createTextNode("Search hidden files (--hidden)"));
+
 filtersPanel.append(
   columnsField,
   folderField,
+  globField,
   maxMatchesField,
   allTypesLabel,
   searchZipLabel,
-  gitignoreLabel
+  gitignoreLabel,
+  hiddenLabel
 );
 
 controlsEl.append(modeRow, searchRow, scopeRow, formatsPopout, filtersPanel);
@@ -412,6 +436,13 @@ formatsBtn.addEventListener("click", () => {
   updateFormatsButton();
 });
 
+wholeWordBtn.addEventListener("click", () => {
+  state.matchWholeWord = !state.matchWholeWord;
+  wholeWordBtn.classList.toggle("active", state.matchWholeWord);
+  wholeWordBtn.setAttribute("aria-pressed", String(state.matchWholeWord));
+  triggerSearchImmediate();
+});
+
 regexBtn.addEventListener("click", () => {
   state.useRegex = !state.useRegex;
   regexBtn.classList.toggle("active", state.useRegex);
@@ -435,6 +466,12 @@ folderInput.addEventListener("input", () => {
   state.folderFilter = folderInput.value;
   updateFilterToggleIndicator();
   renderBanner();
+  scheduleSearch();
+});
+
+globInput.addEventListener("input", () => {
+  state.fileGlobs = globInput.value;
+  updateFilterToggleIndicator();
   scheduleSearch();
 });
 
@@ -462,6 +499,12 @@ searchZipCheckbox.addEventListener("change", () => {
 
 gitignoreCheckbox.addEventListener("change", () => {
   state.respectGitignore = gitignoreCheckbox.checked;
+  updateFilterToggleIndicator();
+  triggerSearchImmediate();
+});
+
+hiddenCheckbox.addEventListener("change", () => {
+  state.searchHidden = hiddenCheckbox.checked;
   updateFilterToggleIndicator();
   triggerSearchImmediate();
 });
@@ -576,11 +619,14 @@ function runSearch(trigger: "debounce" | "immediate" = "immediate"): void {
       whereColumn: state.whereColumn,
       whereValue: state.whereValue,
       matchCase: state.matchCase,
+      matchWholeWord: state.matchWholeWord,
       useRegex: state.useRegex,
       scope: state.scope,
       columns: state.columns,
       folderFilter: state.folderFilter,
+      fileGlobs: state.fileGlobs,
       respectGitignore: state.respectGitignore,
+      searchHidden: state.searchHidden,
       noText: state.noText,
       allTypes: state.allTypes,
       searchZip: state.searchZip,
@@ -649,6 +695,8 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
     case "init": {
       state.respectGitignore = msg.defaults.respectGitignore;
       state.defaultRespectGitignore = msg.defaults.respectGitignore;
+      state.searchHidden = msg.defaults.searchHidden;
+      state.defaultSearchHidden = msg.defaults.searchHidden;
       state.maxMatchesPerFile = msg.defaults.maxMatchesPerFile;
       state.defaultMaxMatchesPerFile = msg.defaults.maxMatchesPerFile;
       state.noText = msg.defaults.noText;
@@ -662,6 +710,7 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
           : [...DEFAULT_FORMAT_SPECS];
       state.excludedFormats = new Set(msg.defaults.excludeFormats);
       gitignoreCheckbox.checked = msg.defaults.respectGitignore;
+      hiddenCheckbox.checked = msg.defaults.searchHidden;
       maxMatchesInput.value = String(msg.defaults.maxMatchesPerFile);
       allTypesCheckbox.checked = msg.defaults.allTypes;
       searchZipCheckbox.checked = msg.defaults.searchZip;
@@ -898,7 +947,9 @@ function updateFilterToggleIndicator(): void {
   const hasActive =
     Boolean(state.columns.trim()) ||
     Boolean(state.folderFilter.trim()) ||
+    Boolean(state.fileGlobs.trim()) ||
     state.respectGitignore !== state.defaultRespectGitignore ||
+    state.searchHidden !== state.defaultSearchHidden ||
     (state.mode !== "where" && state.allTypes !== state.defaultAllTypes) ||
     state.searchZip !== state.defaultSearchZip ||
     state.maxMatchesPerFile !== state.defaultMaxMatchesPerFile;

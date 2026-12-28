@@ -137,7 +137,7 @@
         "dripgrep.enableMcpServer": {
           "type": "boolean",
           "default": true,
-          "description": "Expose the bundled dripgrep binary as a read-only, workspace-confined stdio MCP server (ripgrep for structured data & schemas: catalog, search, where) for VS Code Copilot and MCP agents."
+          "description": "Expose the bundled dripgrep binary as a read-only, workspace-confined stdio MCP server (ripgrep for structured data & schemas: catalog, head, search, where) for VS Code Copilot and MCP agents."
         },
         "dripgrep.maxMatchesPerFile": {
           "type": "number",
@@ -149,6 +149,11 @@
           "type": "boolean",
           "default": false,
           "description": "Respect .gitignore and .ignore rules when searching (disabled by default so gitignored datasets are searchable)."
+        },
+        "dripgrep.searchHidden": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also search hidden files and dot-directories such as .cache or .dvc (skips .git subdirectories) (--hidden)."
         },
         "dripgrep.noText": {
           "type": "boolean",
@@ -163,7 +168,7 @@
         "dripgrep.searchZip": {
           "type": "boolean",
           "default": false,
-          "description": "Search inside compressed archives (.zip, .tar.gz/.tgz, .tar.zst/.tzst) (-z / --search-zip). Uncompressed .tar, Stored .zip, .mzpeak, and single-file .gz/.zst streams are searched by default."
+          "description": "Search inside compressed archives (.zip, .tar.gz/.tgz, .tar.zst/.tzst, .tar.bz2, .tar.xz, .7z) (-z / --search-zip). Uncompressed .tar, Stored .zip, .mzpeak, .tacozip, and single-file .gz/.zst streams are searched by default."
         },
         "dripgrep.excludeFormats": {
           "type": "array",

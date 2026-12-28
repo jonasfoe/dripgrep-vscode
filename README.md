@@ -50,7 +50,7 @@
 
 - **Broad format support** — Search Parquet, Arrow/Feather, DuckDB, SQLite, Excel (`.xlsx`), HDF5 (`.h5`/`.h5ad`/`.h5mu`/`.loom`/`.nc`), CSV/TSV, JSON/JSONL (`.gz`/`.zst`), `.tar`/`.zip`/`.mzpeak`/`.tacozip`, and `-z` archives.
 - **Schema, values & metadata** — Match column names (including nested paths), cell values, and file metadata in one search with `All` / `Schema` / `Values` / `Meta` scopes.
-- **Dedicated Data Search sidebar** — `Ctrl+Shift+F`-style view (`Ctrl+Shift+Alt+F`) with live results, regex, case matching, format toggles (`Formats ▾`), and column/folder filters (`⋯`).
+- **Dedicated Data Search sidebar** — `Ctrl+Shift+F`-style view (`Ctrl+Shift+Alt+F`) with live results, regex, case/whole-word matching, format toggles (`Formats ▾`), and column/folder/glob filters (`⋯`).
 - **Typed `Col : Value` tracing** — Trace IDs, foreign keys, and exact values across numeric, boolean, and string columns in split `Col : Value` mode.
 - **Deep-link viewer handover & SQL** — Click any match to jump straight to the table, row, and column in **DripView**, or copy/run exact DuckDB queries from **`SQL ▾`**.
 - **Optional live database search** — Automatically integrates with **DripDB** to search cached MySQL & PostgreSQL schemas and run parameterized `Col : Value` lookups.
