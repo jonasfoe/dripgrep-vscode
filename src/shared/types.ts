@@ -57,6 +57,9 @@ export type WarningCode =
   | "archive_depth_exceeded"
   | "depth_truncated"
   | "locked"
+  | "permission_denied"
+  | "unsupported_format"
+  | "excluded_by_filter"
   | "corrupt"
   | (string & {});
 
@@ -135,6 +138,22 @@ export interface EndEvent {
   path: string;
   archive_path?: string[];
   stats: FileStats;
+}
+
+export interface SummaryEvent {
+  type: "summary";
+  files_scanned: number;
+  matches?: number;
+  rows_scanned?: number;
+  warnings: number;
+  scanned_by_format: Record<string, number>;
+  skipped: {
+    opt_in_json: number;
+    compressed_archives: number;
+    compressed_members: number;
+    filtered: number;
+    unsupported?: Record<string, number>;
+  };
 }
 
 export type SearchEvent = BeginEvent | MatchEvent | WarningEvent | EndEvent;

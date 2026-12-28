@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Warning badges for new `dripgrep` warning codes:** Added `permission_denied`, `unsupported_format`, and `excluded_by_filter` warning codes and concise inline badges in the warnings panel (alongside the existing **Re-run with -z** prompt, which now also handles top-level compressed archives).
+
+### Changed
+- **MCP documentation sync:** Updated the README to list all four built-in MCP tools (`catalog`, `head`, `search`, `where`), format advertising, and scan/skip coverage reporting.
+
 ## [0.5.2] - 2026-12-21
 
 ### Changed

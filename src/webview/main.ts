@@ -1452,6 +1452,18 @@ function renderWarnings(): void {
         item.appendChild(
           el("span", "warning-hint-badge", "encrypted · pass --password in CLI")
         );
+      } else if (w.code === "permission_denied") {
+        item.appendChild(
+          el("span", "warning-hint-badge", "permission denied")
+        );
+      } else if (w.code === "unsupported_format") {
+        item.appendChild(
+          el("span", "warning-hint-badge", "unsupported format")
+        );
+      } else if (w.code === "excluded_by_filter") {
+        item.appendChild(
+          el("span", "warning-hint-badge", "filtered out")
+        );
       }
       list.appendChild(item);
     }

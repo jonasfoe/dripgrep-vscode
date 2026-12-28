@@ -54,14 +54,15 @@
 - **Typed `Col : Value` tracing** — Trace IDs, foreign keys, and exact values across numeric, boolean, and string columns in split `Col : Value` mode.
 - **Deep-link viewer handover & SQL** — Click any match to jump straight to the table, row, and column in **DripView**, or copy/run exact DuckDB queries from **`SQL ▾`**.
 - **Optional live database search** — Automatically integrates with **DripDB** to search cached MySQL & PostgreSQL schemas and run parameterized `Col : Value` lookups.
-- **Built-in read-only MCP server** — Automatically registers the bundled `dripgrep` binary as a workspace-confined stdio MCP server (`catalog`, `search`, `where`) for Copilot and MCP agents.
+- **Built-in read-only MCP server** — Automatically registers the bundled `dripgrep` binary as a workspace-confined stdio MCP server (`catalog`, `head`, `search`, `where`) for Copilot and MCP agents.
 - **Zero-setup native engine** — Bundles the native Rust `dripgrep` binary for your OS and architecture automatically.
 
 ## AI Coding Agents (Built-in MCP)
 
-DripGrep automatically registers its bundled `dripgrep` binary as a **read-only stdio MCP server** (`DripGrep Data Search`) for VS Code Copilot and MCP agents — giving them **`ripgrep` for structured data and schemas** with zero extra setup:
+DripGrep automatically registers its bundled `dripgrep` binary as a **read-only stdio MCP server** (`DripGrep Data Search`) for VS Code Copilot and MCP agents — giving them **`ripgrep` for structured data and schemas** with zero extra setup, explicit format/extension advertising, and scan/skip coverage on every response:
 
 - **`catalog`** — Fast, zero-scan map of data files, tables/sheets, sizes, cheap row counts (Parquet, DuckDB, HDF5), and column schemas.
+- **`head`** — First-N-rows preview (compact TSV) across supported formats and archives.
 - **`search`** — Regex or literal search across table/sheet names, column/nested field names, text cell values, and file metadata.
 - **`where`** — Typed `COLUMN_GLOB:VALUE` predicates (ANDed per row) for tracing IDs and values across numeric, boolean, and string columns.
 
