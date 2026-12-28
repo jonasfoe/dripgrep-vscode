@@ -1073,12 +1073,10 @@ function renderFormatsPopout(): void {
       updateFormatsButton();
       triggerSearchImmediate();
     });
+    const extsText = spec.extensions.join(", ");
+    row.title = extsText ? `${spec.label} (${extsText})` : spec.label;
     const labelSpan = el("span", "format-opt-label", spec.label);
-    const extsSpan = el(
-      "span",
-      "format-opt-exts",
-      spec.extensions.join(", ")
-    );
+    const extsSpan = el("span", "format-opt-exts", extsText);
     row.append(cb, labelSpan, extsSpan);
     list.appendChild(row);
   }
@@ -1157,6 +1155,7 @@ function renderFormatsPopout(): void {
       for (const conn of state.dbStatus.connections) {
         const rowWrap = el("div", "format-db-row");
         const row = el("label", "checkbox-row format-opt-row format-db-label");
+        row.title = conn.detail ? `${conn.name} — ${conn.detail}` : conn.name;
         const cb = document.createElement("input");
         cb.type = "checkbox";
         cb.checked = !state.excludedDbConnections.has(conn.id);

@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **MCP documentation sync:** Updated the README to list all four built-in MCP tools (`catalog`, `head`, `search`, `where`), format advertising, and scan/skip coverage reporting.
 
+### Fixed
+- **Formats popout tooltips:** Format and database rows in the **Formats** popout now display full hover tooltips when their names or extension lists are truncated.
+
 ## [0.5.2] - 2026-12-21
 
 ### Changed
