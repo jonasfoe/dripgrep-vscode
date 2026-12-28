@@ -104,6 +104,34 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
               f.write(f"matrix={json.dumps(items)}\n")
 
+      - name: Verify prebuilt dripgrep release assets exist
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DRIPGREP_REPO_TOKEN || secrets.GITHUB_TOKEN }}
+          DRIP_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.dripgrep_ref || env.DRIPGREP_REF }}
+          MATRIX_JSON: ${{ steps.set-matrix.outputs.matrix }}
+        run: |
+          set -euo pipefail
+          if [[ "$DRIP_REF" != v* ]]; then
+            echo "Ref '$DRIP_REF' is not a release tag; package-bundled will build dripgrep from source."
+            exit 0
+          fi
+          assets=$(gh release view "$DRIP_REF" --repo jonasfoe/dripgrep --json assets --jq '.assets[].name' 2>/dev/null) || {
+            echo "::error::Release '$DRIP_REF' not found on jonasfoe/dripgrep. Wait for dripgrep $DRIP_REF to finish releasing before running this workflow."
+            exit 1
+          }
+          python3 -c '
+          import json, os, sys
+          ref = os.environ["DRIP_REF"]
+          targets = [m["target"] for m in json.loads(os.environ["MATRIX_JSON"])]
+          assets = [line.strip() for line in sys.stdin if line.strip()]
+          missing = [t for t in targets if not any(a.startswith(f"dripgrep-{t}.") for a in assets)]
+          if missing:
+              print(f"::error::Release {ref} on jonasfoe/dripgrep is missing prebuilt assets for: {missing}")
+              sys.exit(1)
+          print(f"Verified prebuilt {ref} assets for targets: {targets}")
+          ' <<< "$assets"
+
   package-universal:
     if: inputs.include_universal == true && inputs.republish_tag == ''
     runs-on: ubuntu-latest
@@ -181,10 +209,8 @@ jobs:
           fi
           mkdir -p _prebuilt bin
           if ! gh release download "$DRIP_REF" --repo jonasfoe/dripgrep --pattern "dripgrep-${{ matrix.target }}.*" --dir _prebuilt; then
-            echo "No prebuilt asset found for $DRIP_REF (${{ matrix.target }}); falling back to source build."
-            rm -rf _prebuilt
-            echo "prebuilt=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            echo "::error::Prebuilt release asset dripgrep-${{ matrix.target }}.* for $DRIP_REF not found on jonasfoe/dripgrep."
+            exit 1
           fi
           archive=$(ls -1 _prebuilt/dripgrep-${{ matrix.target }}.* | head -n 1)
           case "$archive" in
@@ -205,10 +231,8 @@ jobs:
           ' "$archive" "${{ matrix.bin_name }}"
               ;;
             *)
-              echo "Unexpected archive format: $archive"
-              rm -rf _prebuilt
-              echo "prebuilt=false" >> "$GITHUB_OUTPUT"
-              exit 0
+              echo "::error::Unexpected archive format for prebuilt release asset: $archive"
+              exit 1
               ;;
           esac
           chmod +x "bin/${{ matrix.bin_name }}" || true
@@ -217,7 +241,8 @@ jobs:
             echo "Downloaded prebuilt binary from $DRIP_REF"
             echo "prebuilt=true" >> "$GITHUB_OUTPUT"
           else
-            echo "prebuilt=false" >> "$GITHUB_OUTPUT"
+            echo "::error::Failed to extract bin/${{ matrix.bin_name }} from $DRIP_REF release archive."
+            exit 1
           fi
 
       - name: Free disk space (Ubuntu)
