@@ -7,11 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
 ### Added
 - **Match Whole Word (`Ab`), file globs (`-g`), and hidden files (`--hidden`):** Added the inline **`Ab`** whole-word toggle between `Aa` and `.*` (pattern mode), a comma-separated **files / globs** input (supporting `!` negation) and **Search hidden files** toggle in the `⋯` filters panel, and the `dripgrep.searchHidden` setting (default `false`).
 - **Warning badges for new `dripgrep` warning codes:** Added `permission_denied`, `unsupported_format`, and `excluded_by_filter` warning codes and concise inline badges in the warnings panel (alongside the existing **Re-run with -z** prompt, which now also handles top-level compressed archives).
 
 ### Changed
+- **Bundled `dripgrep v0.8.0`:** Ships `dripgrep v0.8.0` (`ripgrep`-aligned `-w`/`-g`/`--hidden`/`-e`/`-L`/`--max-depth`/`-q`/`--sort` flags, `--stats` scan/skip coverage reporting, no-silent-drop warning codes, self-advertising MCP tool schemas and coverage footers, auto-enabled explicit `.json` paths, and JSON/JSONL UTF-8 BOM stripping).
 - **MCP documentation sync:** Updated the README to list all four built-in MCP tools (`catalog`, `head`, `search`, `where`), format advertising, and scan/skip coverage reporting.
 
 ### Fixed
