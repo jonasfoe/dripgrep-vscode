@@ -929,3 +929,117 @@ test("generateMatchSql and generateFileSql emit runnable zip:// SQL for zipfs ar
     null
   );
 });
+
+test("Track A regressions: DuckDB multi-schema SQL, remote DB SQL quoting/truncation, and archive type inference", () => {
+  // 1. DuckDB non-main schema qualification
+  const duckRes = generateFileSql({
+    path: "/data/warehouse.duckdb",
+    format: "duckdb",
+    table: "analytics.orders",
+    matches: [
+      {
+        type: "match",
+        path: "/data/warehouse.duckdb",
+        table: "analytics.orders",
+        kind: "schema",
+        column: "order_id",
+        data_type: "BIGINT",
+        spans: [],
+      },
+    ],
+    truncated: false,
+    pattern: "order",
+    useRegex: false,
+    matchCase: false,
+  });
+  assert.ok(duckRes);
+  assert.match(duckRes.sql, /FROM "analytics"\."orders"/);
+
+  // 2. Remote DB literal '*'/'?' and leading-zero strings remain exact quoted literals
+  const matchStar = generateMatchSql({
+    path: "dripdb://pg/1",
+    format: "postgres",
+    table: "public.notes",
+    match: {
+      type: "match",
+      path: "dripdb://pg/1",
+      table: "public.notes",
+      kind: "value",
+      row: 0,
+      column: "body",
+      value: "What?",
+      spans: [],
+    },
+  });
+  assert.ok(matchStar);
+  assert.match(matchStar.sql, /WHERE "body" = 'What\?'/);
+
+  const matchLeadingZero = generateMatchSql({
+    path: "dripdb://mysql/1",
+    format: "mysql",
+    table: "orders",
+    match: {
+      type: "match",
+      path: "dripdb://mysql/1",
+      table: "orders",
+      kind: "value",
+      row: 0,
+      column: "zip",
+      value: "00123",
+      spans: [],
+    },
+  });
+  assert.ok(matchLeadingZero);
+  assert.match(matchLeadingZero.sql, /WHERE "zip" = '00123'/);
+
+  // 3. Remote DB IN (...) quotes uniformly when mixed and flags truncation > 50 distinct values
+  const mixedFile = generateFileSql({
+    path: "dripdb://pg/1",
+    format: "postgres",
+    table: "items",
+    matches: [
+      { type: "match", path: "dripdb://pg/1", table: "items", kind: "value", row: 0, column: "code", value: "42", spans: [] },
+      { type: "match", path: "dripdb://pg/1", table: "items", kind: "value", row: 1, column: "code", value: "alice", spans: [] },
+    ],
+    truncated: false,
+    pattern: "a",
+    useRegex: false,
+    matchCase: false,
+  });
+  assert.ok(mixedFile);
+  assert.match(mixedFile.sql, /WHERE "code" IN \('42', 'alice'\)/);
+  assert.equal(mixedFile.truncated, false);
+
+  const manyMatches = Array.from({ length: 55 }, (_, i) => ({
+    type: "match",
+    path: "dripdb://pg/1",
+    table: "items",
+    kind: "value",
+    row: i,
+    column: "id",
+    value: String(i + 1),
+    spans: [],
+  }));
+  const cappedFile = generateFileSql({
+    path: "dripdb://pg/1",
+    format: "postgres",
+    table: "items",
+    matches: manyMatches,
+    truncated: false,
+    pattern: "1",
+    useRegex: false,
+    matchCase: false,
+  });
+  assert.ok(cappedFile);
+  assert.equal(cappedFile.truncated, true);
+  assert.match(cappedFile.warning ?? "", /50/);
+  assert.match(cappedFile.sql, /IN list capped at first 50/);
+
+  // 4. inferArchiveType recognizes .7z, .tar.bz2/.tbz2/.tbz, and .tar.xz/.txz
+  assert.equal(inferArchiveType("/tmp/a.7z"), "7z");
+  assert.equal(inferArchiveType("/tmp/a.tar.bz2"), "tar.bz2");
+  assert.equal(inferArchiveType("/tmp/a.tbz2"), "tar.bz2");
+  assert.equal(inferArchiveType("/tmp/a.tbz"), "tar.bz2");
+  assert.equal(inferArchiveType("/tmp/a.tar.xz"), "tar.xz");
+  assert.equal(inferArchiveType("/tmp/a.txz"), "tar.xz");
+});

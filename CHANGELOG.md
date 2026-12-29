@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Scoped executable & command settings:** Scoped `dripgrep.binaryPath` to `machine` and `dripgrep.enableMcpServer`, `dripgrep.viewer`, and `dripgrep.viewerByFormat` to `application` (reading global/machine values only so untrusted workspace `.vscode/settings.json` files cannot override binary paths or viewer commands).
+
+### Fixed
+- **DuckDB multi-schema SQL generation:** Qualified non-`main` DuckDB `schema.table` names as `"schema"."table"` instead of quoting them as a single identifier.
+- **Multi-root folder search:** Resolved folder context-menu searches to absolute paths in multi-root workspaces and filtered relative folder candidates to existing paths on disk.
+- **Archive deep-link routing:** Recognized `.7z`, `.tar.bz2`/`.tbz2`/`.tbz`, and `.tar.xz`/`.txz` archives when routing matches to viewers (and fell back to generic archive handling for unrecognized archive extensions).
+- **Remote database SQL quoting & truncation:** Treated concrete `*`/`?` values as exact literals, preserved leading-zero strings, quoted mixed-type `IN (...)` lists uniformly, and surfaced a warning/comment when `IN` lists are capped at 50 distinct values.
+- **Third-party notices:** Synced bundled `THIRD_PARTY_NOTICES.md` with the crates included in `dripgrep v0.8.0`.
+
 ## [0.6.0] - 2026-12-28
 
 ### Added

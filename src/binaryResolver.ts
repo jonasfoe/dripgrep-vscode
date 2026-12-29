@@ -13,11 +13,11 @@ export interface ResolveBinaryResult {
   searched: string[];
 }
 
-function isExecutableFile(candidate: string): boolean {
+function isExecutableFile(candidate: string, platform: NodeJS.Platform): boolean {
   try {
     const stat = fs.statSync(candidate);
     if (!stat.isFile()) return false;
-    if (process.platform === "win32") return true;
+    if (platform === "win32") return true;
     fs.accessSync(candidate, fs.constants.X_OK);
     return true;
   } catch {
@@ -25,13 +25,17 @@ function isExecutableFile(candidate: string): boolean {
   }
 }
 
-function findOnPath(names: string[], pathEnv: string | undefined): string | null {
+function findOnPath(
+  names: string[],
+  pathEnv: string | undefined,
+  platform: NodeJS.Platform
+): string | null {
   if (!pathEnv) return null;
   const dirs = pathEnv.split(path.delimiter).filter(Boolean);
   for (const dir of dirs) {
     for (const name of names) {
       const candidate = path.join(dir, name);
-      if (isExecutableFile(candidate)) {
+      if (isExecutableFile(candidate, platform)) {
         return candidate;
       }
     }
@@ -61,7 +65,7 @@ export function resolveBinary(options: ResolveBinaryOptions): ResolveBinaryResul
   const configured = options.configuredPath?.trim();
   if (configured) {
     searched.push(configured);
-    if (isExecutableFile(configured)) {
+    if (isExecutableFile(configured, platform)) {
       return {
         resolved: { command: configured, source: "config" },
         searched,
@@ -74,7 +78,7 @@ export function resolveBinary(options: ResolveBinaryOptions): ResolveBinaryResul
   for (const name of binNames) {
     const bundled = path.join(options.extensionPath, "bin", name);
     searched.push(bundled);
-    if (isExecutableFile(bundled)) {
+    if (isExecutableFile(bundled, platform)) {
       return {
         resolved: { command: bundled, source: "bundled" },
         searched,
@@ -93,7 +97,7 @@ export function resolveBinary(options: ResolveBinaryOptions): ResolveBinaryResul
         name
       );
       searched.push(devBin);
-      if (isExecutableFile(devBin)) {
+      if (isExecutableFile(devBin, platform)) {
         return {
           resolved: { command: devBin, source: "workspace_dev" },
           searched,
@@ -102,7 +106,7 @@ export function resolveBinary(options: ResolveBinaryOptions): ResolveBinaryResul
     }
   }
 
-  const onPath = findOnPath(binNames, options.pathEnv ?? process.env.PATH);
+  const onPath = findOnPath(binNames, options.pathEnv ?? process.env.PATH, platform);
   if (onPath) {
     return {
       resolved: { command: onPath, source: "path" },

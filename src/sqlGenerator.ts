@@ -85,16 +85,19 @@ function quoteQualifiedTable(
   return quoteIdent(name);
 }
 
+const STRICT_NUMERIC_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
+
 function buildTypedEqPredicate(
   col: string,
   rawVal: string,
-  matchCase: boolean
+  matchCase: boolean,
+  allowGlob = true
 ): string {
   const qCol = quoteIdent(col);
   const trimmed = rawVal.trim();
-  const hasGlob = rawVal.includes("*") || rawVal.includes("?");
+  const hasGlob = allowGlob && (rawVal.includes("*") || rawVal.includes("?"));
 
-  if (!hasGlob && /^-?\d+(?:\.\d+)?$/.test(trimmed)) {
+  if (!hasGlob && STRICT_NUMERIC_RE.test(trimmed)) {
     return `${qCol} = ${trimmed}`;
   }
 
@@ -143,7 +146,7 @@ function buildSourceClause(
     case "duckdb":
       return {
         header: `-- Database: ${path}\n`,
-        from: quoteIdent(table ?? "data"),
+        from: quoteQualifiedTable(table, "duckdb"),
       };
     case "sqlite":
       return {
@@ -263,7 +266,7 @@ export function generateMatchSql(opts: {
       false
     );
     const selectList = buildPinnedSelect([match.column]);
-    const predicate = buildTypedEqPredicate(match.column, match.value, true);
+    const predicate = buildTypedEqPredicate(match.column, match.value, true, false);
     return {
       sql: `${headerPrefix}${header}SELECT ${selectList}\nFROM ${from}\nWHERE ${predicate}\nLIMIT 200;`,
       approximate: false,
@@ -415,22 +418,36 @@ export function generateFileSql(opts: {
       }
     }
     const predicates: string[] = [];
+    let inListTruncated = false;
     for (const [col, vals] of byCol.entries()) {
       const qCol = quoteIdent(col);
       if (vals.length === 1) {
-        predicates.push(buildTypedEqPredicate(col, vals[0], true));
+        predicates.push(buildTypedEqPredicate(col, vals[0], true, false));
       } else {
-        const list = vals
-          .slice(0, 50)
-          .map((v) => (/^-?\d+(?:\.\d+)?$/.test(v) ? v : escapeSqlString(v)))
+        if (vals.length > 50) {
+          inListTruncated = true;
+        }
+        const capped = vals.slice(0, 50);
+        const allNumeric = capped.every((v) => STRICT_NUMERIC_RE.test(v));
+        const list = capped
+          .map((v) => (allNumeric ? v : escapeSqlString(v)))
           .join(", ");
         predicates.push(`${qCol} IN (${list})`);
       }
     }
+    const inTruncComment = inListTruncated
+      ? "-- Note: IN list capped at first 50 distinct matched values per column.\n"
+      : "";
     return {
-      sql: `${headerPrefix}${header}SELECT ${selectList}\nFROM ${from}\nWHERE ${predicates.join("\n   OR ")}\nLIMIT 200;`,
+      sql: `${headerPrefix}${header}${inTruncComment}SELECT ${selectList}\nFROM ${from}\nWHERE ${predicates.join("\n   OR ")}\nLIMIT 200;`,
       approximate: false,
-      truncated: opts.truncated,
+      truncated: opts.truncated || inListTruncated,
+      ...(inListTruncated
+        ? {
+            warning:
+              "SQL IN list capped at the first 50 distinct matched values per column.",
+          }
+        : {}),
     };
   }
 

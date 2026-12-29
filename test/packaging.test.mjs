@@ -62,3 +62,14 @@ test("required runtime assets exist and repo-only assets are excluded by .vscode
     ".vscodeignore should exclude **/*.mp4 from VSIX builds"
   );
 });
+
+test("executable and command settings are scoped to machine or application", () => {
+  const pkg = JSON.parse(
+    fs.readFileSync(path.join(vscodeDir, "package.json"), "utf8")
+  );
+  const props = pkg.contributes.configuration.properties;
+  assert.equal(props["dripgrep.binaryPath"].scope, "machine");
+  assert.equal(props["dripgrep.enableMcpServer"].scope, "application");
+  assert.equal(props["dripgrep.viewer"].scope, "application");
+  assert.equal(props["dripgrep.viewerByFormat"].scope, "application");
+});

@@ -1,3 +1,4 @@
+import * as fs from "fs";
 import * as path from "path";
 import type { SearchEvent } from "./shared/types";
 
@@ -46,6 +47,15 @@ export function resolveSearchRoots(
     if (trimmed === ".") {
       return {
         roots: resolvedFolders,
+        cwd: primaryCwd,
+        needsWorkspace: false,
+      };
+    }
+    if (resolvedFolders.length > 1) {
+      const candidates = resolvedFolders.map((f) => path.resolve(f, trimmed));
+      const existing = candidates.filter((p) => fs.existsSync(p));
+      return {
+        roots: existing.length > 0 ? existing : candidates,
         cwd: primaryCwd,
         needsWorkspace: false,
       };

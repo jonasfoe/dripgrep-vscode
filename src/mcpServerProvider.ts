@@ -36,11 +36,13 @@ export function registerDripGrepMcpProvider(
     onDidChangeMcpServerDefinitions: didChange.event,
     provideMcpServerDefinitions() {
       const cfg = vscode.workspace.getConfiguration("dripgrep");
-      const enabled = cfg.get<boolean>("enableMcpServer", true);
+      const enabled =
+        cfg.inspect<boolean>("enableMcpServer")?.globalValue ?? true;
       if (!enabled) {
         return [];
       }
-      const configuredPath = cfg.get<string>("binaryPath", "");
+      const configuredPath =
+        cfg.inspect<string>("binaryPath")?.globalValue ?? "";
       const { resolved } = resolveBinary({
         configuredPath,
         extensionPath: context.extensionPath,

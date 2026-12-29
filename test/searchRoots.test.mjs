@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -107,4 +109,21 @@ test("normalizeSearchEventPath converts relative event paths against baseDir", (
     "/srv/data"
   );
   assert.equal(dbEvent.path, "dripdb://conn1");
+});
+
+test("resolveSearchRoots filters multi-root relative folder candidates to existing paths", () => {
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "dripgrep-roots-"));
+  try {
+    const wsA = path.join(tmpBase, "ws-a");
+    const wsB = path.join(tmpBase, "ws-b");
+    const subInB = path.join(wsB, "only-in-b");
+    fs.mkdirSync(wsA, { recursive: true });
+    fs.mkdirSync(subInB, { recursive: true });
+
+    const res = resolveSearchRoots("only-in-b", [wsA, wsB]);
+    assert.equal(res.needsWorkspace, false);
+    assert.deepEqual(res.roots, [path.resolve(subInB)]);
+  } finally {
+    fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
 });

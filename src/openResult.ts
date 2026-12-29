@@ -34,7 +34,7 @@ export async function openDataTarget(
   const uri = toTargetUri(filePath);
   const viewers = discoverViewers(vscode.extensions.all);
   const archiveType = target.archivePath?.length
-    ? inferArchiveType(filePath)
+    ? (inferArchiveType(filePath) ?? "archive")
     : undefined;
   const resolved = resolveViewer(
     format,

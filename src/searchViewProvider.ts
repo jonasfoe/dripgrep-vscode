@@ -233,6 +233,9 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
 
   private toWorkspaceRelativeOrAbsolute(folderPath: string): string {
     const folders = vscode.workspace.workspaceFolders ?? [];
+    if (folders.length > 1) {
+      return folderPath;
+    }
     for (const wf of folders) {
       const rel = path.relative(wf.uri.fsPath, folderPath);
       if (rel === "") return ".";
@@ -245,8 +248,10 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
 
   private getConfig() {
     const cfg = vscode.workspace.getConfiguration("dripgrep");
+    const globalOrDefault = <T>(key: string, fallback: T): T =>
+      cfg.inspect<T>(key)?.globalValue ?? fallback;
     return {
-      binaryPath: cfg.get<string>("binaryPath", ""),
+      binaryPath: globalOrDefault<string>("binaryPath", ""),
       maxMatchesPerFile: cfg.get<number>("maxMatchesPerFile", 200),
       respectGitignore: cfg.get<boolean>("respectGitignore", false),
       searchHidden: cfg.get<boolean>("searchHidden", false),
@@ -255,8 +260,11 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       searchZip: cfg.get<boolean>("searchZip", false),
       excludeFormats: cfg.get<string[]>("excludeFormats", ["json"]),
       threads: cfg.get<number>("threads", 0),
-      viewer: cfg.get<string>("viewer", "auto"),
-      viewerByFormat: cfg.get<Record<string, string>>("viewerByFormat", {}),
+      viewer: globalOrDefault<string>("viewer", "auto"),
+      viewerByFormat: globalOrDefault<Record<string, string>>(
+        "viewerByFormat",
+        {}
+      ),
     };
   }
 

@@ -99,8 +99,9 @@ export function discoverViewers(
 }
 
 /**
- * Infer the archive container type (`"zip"`, `"mzpeak"`, `"tacozip"`, `"tar"`, `"tar.gz"`, `"tar.zst"`)
- * from a file path, or `undefined` if the path is not a recognized archive extension.
+ * Infer the archive container type (`"zip"`, `"mzpeak"`, `"tacozip"`, `"tar"`,
+ * `"tar.gz"`, `"tar.zst"`, `"tar.bz2"`, `"tar.xz"`, `"7z"`) from a file path,
+ * or `undefined` if the path is not a recognized archive extension.
  */
 export function inferArchiveType(filePath: string): string | undefined {
   const lower = filePath.toLowerCase();
@@ -109,6 +110,19 @@ export function inferArchiveType(filePath: string): string | undefined {
   }
   if (lower.endsWith(".tar.zst") || lower.endsWith(".tzst")) {
     return "tar.zst";
+  }
+  if (
+    lower.endsWith(".tar.bz2") ||
+    lower.endsWith(".tbz2") ||
+    lower.endsWith(".tbz")
+  ) {
+    return "tar.bz2";
+  }
+  if (lower.endsWith(".tar.xz") || lower.endsWith(".txz")) {
+    return "tar.xz";
+  }
+  if (lower.endsWith(".7z")) {
+    return "7z";
   }
   if (lower.endsWith(".tar")) {
     return "tar";

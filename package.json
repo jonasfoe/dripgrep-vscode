@@ -131,11 +131,13 @@
       "properties": {
         "dripgrep.binaryPath": {
           "type": "string",
+          "scope": "machine",
           "default": "",
           "description": "Optional path to the dripgrep CLI binary. Leave empty for automatic discovery."
         },
         "dripgrep.enableMcpServer": {
           "type": "boolean",
+          "scope": "application",
           "default": true,
           "description": "Expose the bundled dripgrep binary as a read-only, workspace-confined stdio MCP server (ripgrep for structured data & schemas: catalog, head, search, where) for VS Code Copilot and MCP agents."
         },
@@ -188,11 +190,13 @@
         },
         "dripgrep.viewer": {
           "type": "string",
+          "scope": "application",
           "default": "auto",
           "description": "Data viewer used when opening results: 'auto' (prefers DripView or any dataViewerDeepLink v1 viewer), an extension ID, 'command:<id>', or 'viewType:<id>'."
         },
         "dripgrep.viewerByFormat": {
           "type": "object",
+          "scope": "application",
           "default": {},
           "additionalProperties": {
             "type": "string"
