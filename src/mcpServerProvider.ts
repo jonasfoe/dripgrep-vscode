@@ -43,6 +43,8 @@ export function registerDripGrepMcpProvider(
       }
       const configuredPath =
         cfg.inspect<string>("binaryPath")?.globalValue ?? "";
+      const extraRoots =
+        cfg.inspect<string[]>("mcpExtraRoots")?.globalValue ?? [];
       const { resolved } = resolveBinary({
         configuredPath,
         extensionPath: context.extensionPath,
@@ -51,6 +53,7 @@ export function registerDripGrepMcpProvider(
         enabled,
         binaryPath: resolved?.command,
         workspaceFolders: getLocalWorkspaceFolders(),
+        extraRoots,
         extensionVersion,
       });
       if (!spec) {
@@ -77,7 +80,8 @@ export function registerDripGrepMcpProvider(
   const configSub = vscode.workspace.onDidChangeConfiguration((event) => {
     if (
       event.affectsConfiguration("dripgrep.enableMcpServer") ||
-      event.affectsConfiguration("dripgrep.binaryPath")
+      event.affectsConfiguration("dripgrep.binaryPath") ||
+      event.affectsConfiguration("dripgrep.mcpExtraRoots")
     ) {
       didChange.fire();
     }

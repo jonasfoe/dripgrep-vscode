@@ -10,7 +10,7 @@ export const DEFAULT_FORMAT_SPECS: readonly FormatSpec[] = [
     id: "parquet",
     label: "Parquet",
     aliases: ["pq"],
-    extensions: [".parquet"],
+    extensions: [".parquet", ".geoparquet"],
     hasPlainText: false,
     defaultEnabled: true,
   },

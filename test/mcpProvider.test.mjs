@@ -110,6 +110,24 @@ test("buildMcpServerSpec constructs multi-root args and deterministic version ha
   assert.notEqual(specA.version, specOtherBin?.version);
 });
 
+test("buildMcpServerSpec appends and deduplicates extraRoots", () => {
+  const spec = buildMcpServerSpec({
+    enabled: true,
+    binaryPath: "/opt/bin/dripgrep",
+    workspaceFolders: ["/ws/one"],
+    extraRoots: ["/ws/one", " /mnt/files ", "", "/mnt/files"],
+    extensionVersion: "0.6.0",
+  });
+  assert.ok(spec);
+  assert.deepEqual(spec.args, [
+    "--mcp",
+    "--mcp-root",
+    "/ws/one",
+    "--mcp-root",
+    "/mnt/files",
+  ]);
+});
+
 test("package.json declares mcpServerDefinitionProviders, Agents window support, and onStartupFinished", () => {
   const pkg = JSON.parse(
     fs.readFileSync(path.join(repoRoot, "package.json"), "utf8")

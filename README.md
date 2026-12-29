@@ -66,7 +66,7 @@ DripGrep automatically registers its bundled `dripgrep` binary as a **read-only 
 - **`search`** — Regex or literal search across table/sheet names, column/nested field names, text cell values, and file metadata.
 - **`where`** — Typed `COLUMN_GLOB:VALUE` predicates (ANDed per row) for tracing IDs and values across numeric, boolean, and string columns.
 
-**Local, private & easy to disable:** Runs strictly locally with zero network access and zero writes (`readOnlyHint: true`), canonicalizes and confines every path to your open workspace folder(s) (`--mcp-root`), activates lazily only when an MCP client requests it, and can be turned off anytime via `"dripgrep.enableMcpServer": false`.
+**Local, private & easy to disable:** Runs strictly locally with zero network access and zero writes (`readOnlyHint: true`), canonicalizes and confines every path to your open workspace folder(s) (`--mcp-root`, extendable via machine-scoped `dripgrep.mcpExtraRoots`), activates lazily only when an MCP client requests it, and can be turned off anytime via `"dripgrep.enableMcpServer": false`.
 
 > **Using external agents (Claude Code, Cursor, Codex, Antigravity)?** Run `dripgrep --mcp --mcp-root /path/to/workspace` (or `uvx dripgrep --mcp`), or install the CLI skill at [`skills/dripgrep/SKILL.md`](https://github.com/jonasfoe/dripgrep/blob/main/skills/dripgrep/SKILL.md).
 

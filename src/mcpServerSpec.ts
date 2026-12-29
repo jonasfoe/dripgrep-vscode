@@ -7,6 +7,7 @@ export interface BuildMcpServerSpecInput {
   enabled: boolean;
   binaryPath: string | null | undefined;
   workspaceFolders: readonly string[];
+  extraRoots?: readonly string[];
   extensionVersion: string;
 }
 
@@ -35,9 +36,18 @@ export function buildMcpServerSpec(
   if (!binaryPath) {
     return null;
   }
-  const roots = input.workspaceFolders
-    .map((dir) => dir.trim())
-    .filter((dir) => dir.length > 0);
+  const seen = new Set<string>();
+  const roots: string[] = [];
+  for (const raw of [
+    ...input.workspaceFolders,
+    ...(input.extraRoots ?? []),
+  ]) {
+    const trimmed = raw.trim();
+    if (trimmed.length > 0 && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      roots.push(trimmed);
+    }
+  }
 
   const args = ["--mcp"];
   for (const root of roots) {

@@ -141,6 +141,15 @@
           "default": true,
           "description": "Expose the bundled dripgrep binary as a read-only, workspace-confined stdio MCP server (ripgrep for structured data & schemas: catalog, head, search, where) for VS Code Copilot and MCP agents."
         },
+        "dripgrep.mcpExtraRoots": {
+          "type": "array",
+          "scope": "machine",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Additional directory roots passed as --mcp-root to the built-in dripgrep MCP server (machine-scoped; ignored in workspace settings)."
+        },
         "dripgrep.maxMatchesPerFile": {
           "type": "number",
           "default": 200,
