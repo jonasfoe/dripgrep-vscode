@@ -128,6 +128,38 @@ test("buildMcpServerSpec appends and deduplicates extraRoots", () => {
   ]);
 });
 
+test("buildMcpServerSpec supports allowAnyPath and updates version hash", () => {
+  const pinnedBase = buildMcpServerSpec({
+    enabled: true,
+    binaryPath: "/opt/bin/dripgrep",
+    workspaceFolders: ["/ws/one"],
+    extensionVersion: "0.6.0",
+  });
+  const pinnedAny = buildMcpServerSpec({
+    enabled: true,
+    binaryPath: "/opt/bin/dripgrep",
+    workspaceFolders: ["/ws/one"],
+    allowAnyPath: true,
+    extensionVersion: "0.6.0",
+  });
+  const dynamicAny = buildMcpServerSpec({
+    enabled: true,
+    binaryPath: "/opt/bin/dripgrep",
+    workspaceFolders: [],
+    allowAnyPath: true,
+    extensionVersion: "0.6.0",
+  });
+  assert.ok(pinnedBase && pinnedAny && dynamicAny);
+  assert.deepEqual(pinnedAny.args, [
+    "--mcp",
+    "--mcp-root",
+    "/ws/one",
+    "--mcp-allow-any-path",
+  ]);
+  assert.notEqual(pinnedAny.version, pinnedBase.version);
+  assert.deepEqual(dynamicAny.args, ["--mcp", "--mcp-allow-any-path"]);
+});
+
 test("package.json declares mcpServerDefinitionProviders, Agents window support, and onStartupFinished", () => {
   const pkg = JSON.parse(
     fs.readFileSync(path.join(repoRoot, "package.json"), "utf8")

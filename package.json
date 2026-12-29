@@ -150,6 +150,12 @@
           "default": [],
           "description": "Additional directory roots passed as --mcp-root to the built-in dripgrep MCP server (machine-scoped; ignored in workspace settings)."
         },
+        "dripgrep.mcpAllowAnyPath": {
+          "type": "boolean",
+          "scope": "machine",
+          "default": false,
+          "description": "Pass --mcp-allow-any-path to the built-in dripgrep MCP server so explicit tool paths may reference any readable filesystem path (only enable in containerized or externally sandboxed environments; machine-scoped and ignored in workspace settings)."
+        },
         "dripgrep.maxMatchesPerFile": {
           "type": "number",
           "default": 200,

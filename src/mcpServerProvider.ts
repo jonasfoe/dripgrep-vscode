@@ -45,6 +45,8 @@ export function registerDripGrepMcpProvider(
         cfg.inspect<string>("binaryPath")?.globalValue ?? "";
       const extraRoots =
         cfg.inspect<string[]>("mcpExtraRoots")?.globalValue ?? [];
+      const allowAnyPath =
+        cfg.inspect<boolean>("mcpAllowAnyPath")?.globalValue ?? false;
       const { resolved } = resolveBinary({
         configuredPath,
         extensionPath: context.extensionPath,
@@ -54,6 +56,7 @@ export function registerDripGrepMcpProvider(
         binaryPath: resolved?.command,
         workspaceFolders: getLocalWorkspaceFolders(),
         extraRoots,
+        allowAnyPath,
         extensionVersion,
       });
       if (!spec) {
@@ -81,7 +84,8 @@ export function registerDripGrepMcpProvider(
     if (
       event.affectsConfiguration("dripgrep.enableMcpServer") ||
       event.affectsConfiguration("dripgrep.binaryPath") ||
-      event.affectsConfiguration("dripgrep.mcpExtraRoots")
+      event.affectsConfiguration("dripgrep.mcpExtraRoots") ||
+      event.affectsConfiguration("dripgrep.mcpAllowAnyPath")
     ) {
       didChange.fire();
     }

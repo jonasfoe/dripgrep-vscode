@@ -8,6 +8,7 @@ export interface BuildMcpServerSpecInput {
   binaryPath: string | null | undefined;
   workspaceFolders: readonly string[];
   extraRoots?: readonly string[];
+  allowAnyPath?: boolean;
   extensionVersion: string;
 }
 
@@ -53,9 +54,16 @@ export function buildMcpServerSpec(
   for (const root of roots) {
     args.push("--mcp-root", root);
   }
+  const allowAnyPath = input.allowAnyPath === true;
+  if (allowAnyPath) {
+    args.push("--mcp-allow-any-path");
+  }
 
   const hashPayload =
     roots.length > 0 ? [binaryPath, ...roots] : [binaryPath, "dynamic"];
+  if (allowAnyPath) {
+    hashPayload.push("allow-any-path");
+  }
   const hash = crypto
     .createHash("sha256")
     .update(JSON.stringify(hashPayload))

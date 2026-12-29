@@ -71,6 +71,8 @@ test("executable and command settings are scoped to machine or application", () 
   assert.equal(props["dripgrep.binaryPath"].scope, "machine");
   assert.equal(props["dripgrep.enableMcpServer"].scope, "application");
   assert.equal(props["dripgrep.mcpExtraRoots"].scope, "machine");
+  assert.equal(props["dripgrep.mcpAllowAnyPath"].scope, "machine");
+  assert.equal(props["dripgrep.mcpAllowAnyPath"].default, false);
   assert.equal(props["dripgrep.viewer"].scope, "application");
   assert.equal(props["dripgrep.viewerByFormat"].scope, "application");
 });
