@@ -140,22 +140,6 @@ export interface EndEvent {
   stats: FileStats;
 }
 
-export interface SummaryEvent {
-  type: "summary";
-  files_scanned: number;
-  matches?: number;
-  rows_scanned?: number;
-  warnings: number;
-  scanned_by_format: Record<string, number>;
-  skipped: {
-    opt_in_json: number;
-    compressed_archives: number;
-    compressed_members: number;
-    filtered: number;
-    unsupported?: Record<string, number>;
-  };
-}
-
 export type SearchEvent = BeginEvent | MatchEvent | WarningEvent | EndEvent;
 
 export interface SearchRequest {
@@ -245,7 +229,6 @@ export type WebviewToHostMessage =
       matchWholeWord?: boolean;
     }
   | { type: "copyText"; text: string; label: string }
-  | { type: "openFile"; path: string }
   | { type: "openFolder" }
   | { type: "addDbConnection" }
   | { type: "manageDbConnections" }

@@ -67,9 +67,8 @@ export function escapeSqlString(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
-export function isRemoteDbFormat(format: DataFormat): boolean {
-  return format === "mysql" || format === "postgres";
-}
+import { isRemoteDbFormat } from "./shared/formats";
+export { isRemoteDbFormat };
 
 function quoteQualifiedTable(
   table: string | null | undefined,

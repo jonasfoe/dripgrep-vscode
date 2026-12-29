@@ -663,14 +663,6 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
         break;
       }
 
-      case "openFile": {
-        await vscode.commands.executeCommand(
-          "vscode.open",
-          vscode.Uri.file(normalizeResourcePath(msg.path))
-        );
-        break;
-      }
-
       case "openFolder": {
         await vscode.commands.executeCommand("workbench.action.files.openFolder");
         break;

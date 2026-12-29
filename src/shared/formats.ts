@@ -1,4 +1,11 @@
-import type { FormatSpec } from "./types";
+import type { DataFormat, FormatSpec } from "./types";
+
+/**
+ * Return `true` when `format` represents a live remote SQL database source.
+ */
+export function isRemoteDbFormat(format: DataFormat): boolean {
+  return format === "mysql" || format === "postgres";
+}
 
 /**
  * Fallback format specs used if an older `dripgrep` binary lacks `--type-list`.
