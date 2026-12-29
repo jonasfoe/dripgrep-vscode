@@ -219,6 +219,11 @@ body {
   color: var(--vscode-button-foreground);
 }
 
+.scope-pill.db-unavailable {
+  opacity: 0.45;
+  font-style: italic;
+}
+
 .scope-right {
   display: flex;
   align-items: center;
@@ -952,4 +957,22 @@ mark.match-hit {
 
 .truncation-footer-btn:hover {
   color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground));
+}
+
+.mode-tab:focus-visible,
+.toggle-btn:focus-visible,
+.icon-btn:focus-visible,
+.scope-pill:focus-visible,
+.formats-btn:focus-visible,
+.cancel-btn:focus-visible,
+.formats-link-btn:focus-visible,
+.popout-btn:focus-visible,
+.action-pill:focus-visible,
+.file-header:focus-visible,
+.table-header:focus-visible,
+.status-action-btn:focus-visible,
+.tree-fold-btn:focus-visible,
+.filter-input:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
 }

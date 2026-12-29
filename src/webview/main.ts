@@ -40,10 +40,43 @@ interface FileResultGroup {
   collapsedTables: Set<string>;
   done: boolean;
   truncated: boolean;
+  containerEl: HTMLElement | null;
+  matchListEl: HTMLElement | null;
+  countBadgeEl: HTMLElement | null;
+  renderedCount: number;
+  renderedTruncated: boolean;
+  renderedTableGrouped: boolean;
+}
+
+interface PersistedWebviewState {
+  mode: SearchMode;
+  pattern: string;
+  whereColumn: string;
+  whereValue: string;
+  matchCase: boolean;
+  matchWholeWord: boolean;
+  useRegex: boolean;
+  scope: SearchScope;
+  columns: string;
+  folderFilter: string;
+  fileGlobs: string;
+  respectGitignore: boolean;
+  searchHidden: boolean;
+  noText: boolean;
+  allTypes: boolean;
+  searchZip: boolean;
+  maxMatchesPerFile: number;
+  filtersExpanded: boolean;
+  excludedFormats: string[];
+  excludedDbConnections: string[];
 }
 
 const vscode = acquireVsCodeApi();
-const utf8Encoder = new TextEncoder();
+const pendingDirtyFiles = new Set<string>();
+let pendingWarningsRender = false;
+let pendingStatusRender = false;
+let renderRafId: number | null = null;
+let didRestoreWebviewState = false;
 
 const state = {
   nextSearchId: 1,
@@ -104,15 +137,21 @@ const controlsEl = el("div", "controls");
 // Mode switcher (Text / Regex vs Col : Value)
 const modeRow = el("div", "mode-row");
 const modeTabs = el("div", "mode-tabs");
+modeTabs.setAttribute("role", "tablist");
+modeTabs.setAttribute("aria-label", "Search mode");
 const patternModeBtn = document.createElement("button");
 patternModeBtn.type = "button";
 patternModeBtn.className = "mode-tab active";
 patternModeBtn.textContent = "Text / Regex";
+patternModeBtn.setAttribute("role", "tab");
+patternModeBtn.setAttribute("aria-selected", "true");
 
 const whereModeBtn = document.createElement("button");
 whereModeBtn.type = "button";
 whereModeBtn.className = "mode-tab";
 whereModeBtn.textContent = "Col : Value";
+whereModeBtn.setAttribute("role", "tab");
+whereModeBtn.setAttribute("aria-selected", "false");
 
 modeTabs.append(patternModeBtn, whereModeBtn);
 modeRow.appendChild(modeTabs);
@@ -156,6 +195,8 @@ const filterToggleBtn = document.createElement("button");
 filterToggleBtn.type = "button";
 filterToggleBtn.className = "icon-btn";
 filterToggleBtn.title = "Toggle Search Filters";
+filterToggleBtn.setAttribute("aria-label", "Toggle search filters");
+filterToggleBtn.setAttribute("aria-expanded", "false");
 filterToggleBtn.textContent = "⋯";
 
 searchRow.append(inputWrap, whereWrap, filterToggleBtn);
@@ -163,6 +204,8 @@ searchRow.append(inputWrap, whereWrap, filterToggleBtn);
 // Scope pills (All / Schema / Values) or Col:Value hint
 const scopeRow = el("div", "scope-row");
 const scopeGroup = el("div", "scope-pills");
+scopeGroup.setAttribute("role", "radiogroup");
+scopeGroup.setAttribute("aria-label", "Search scope");
 const scopeButtons = new Map<SearchScope, HTMLButtonElement>();
 for (const [scope, label] of [
   ["all", "All"],
@@ -174,9 +217,12 @@ for (const [scope, label] of [
   btn.type = "button";
   btn.className = scope === state.scope ? "scope-pill active" : "scope-pill";
   btn.textContent = label;
+  btn.setAttribute("role", "radio");
+  btn.setAttribute("aria-checked", String(scope === state.scope));
   btn.addEventListener("click", () => {
     state.scope = scope;
     updateScopeButtons();
+    saveWebviewState();
     triggerSearchImmediate();
   });
   scopeButtons.set(scope, btn);
@@ -195,6 +241,8 @@ formatsBtn.type = "button";
 formatsBtn.className = "formats-btn";
 formatsBtn.textContent = "Formats ▾";
 formatsBtn.title = "Choose searchable data file formats";
+formatsBtn.setAttribute("aria-haspopup", "dialog");
+formatsBtn.setAttribute("aria-expanded", "false");
 
 const cancelBtn = document.createElement("button");
 cancelBtn.type = "button";
@@ -208,6 +256,8 @@ scopeRight.append(formatsBtn, cancelBtn);
 scopeRow.append(scopeGroup, whereHintEl, scopeRight);
 
 const formatsPopout = el("div", "formats-popout hidden");
+formatsPopout.setAttribute("role", "dialog");
+formatsPopout.setAttribute("aria-label", "Data formats and database connections");
 
 // Collapsible Filters section
 const filtersPanel = el("div", "filters-panel hidden");
@@ -299,6 +349,8 @@ controlsEl.append(modeRow, searchRow, scopeRow, formatsPopout, filtersPanel);
 const bannerEl = el("div", "banner hidden");
 const statusBar = el("div", "status-bar");
 const statusText = el("span", "status-text");
+statusText.setAttribute("role", "status");
+statusText.setAttribute("aria-live", "polite");
 statusBar.appendChild(statusText);
 const dbModeHintEl = el("div", "db-mode-hint hidden");
 
@@ -309,18 +361,128 @@ app.append(controlsEl, bannerEl, statusBar, dbModeHintEl, warningsBox, resultsEl
 
 // --- Event Listeners ---
 
+function saveWebviewState(): void {
+  const payload: PersistedWebviewState = {
+    mode: state.mode,
+    pattern: state.pattern,
+    whereColumn: state.whereColumn,
+    whereValue: state.whereValue,
+    matchCase: state.matchCase,
+    matchWholeWord: state.matchWholeWord,
+    useRegex: state.useRegex,
+    scope: state.scope,
+    columns: state.columns,
+    folderFilter: state.folderFilter,
+    fileGlobs: state.fileGlobs,
+    respectGitignore: state.respectGitignore,
+    searchHidden: state.searchHidden,
+    noText: state.noText,
+    allTypes: state.allTypes,
+    searchZip: state.searchZip,
+    maxMatchesPerFile: state.maxMatchesPerFile,
+    filtersExpanded: state.filtersExpanded,
+    excludedFormats: [...state.excludedFormats],
+    excludedDbConnections: [...state.excludedDbConnections],
+  };
+  vscode.setState(payload);
+}
+
+function restoreWebviewState(): boolean {
+  const saved = vscode.getState<Partial<PersistedWebviewState>>();
+  if (!saved || typeof saved !== "object") {
+    return false;
+  }
+  if (saved.mode === "pattern" || saved.mode === "where") {
+    state.mode = saved.mode;
+  }
+  if (typeof saved.pattern === "string") state.pattern = saved.pattern;
+  if (typeof saved.whereColumn === "string") state.whereColumn = saved.whereColumn;
+  if (typeof saved.whereValue === "string") state.whereValue = saved.whereValue;
+  if (typeof saved.matchCase === "boolean") state.matchCase = saved.matchCase;
+  if (typeof saved.matchWholeWord === "boolean") state.matchWholeWord = saved.matchWholeWord;
+  if (typeof saved.useRegex === "boolean") state.useRegex = saved.useRegex;
+  if (
+    saved.scope === "all" ||
+    saved.scope === "schema" ||
+    saved.scope === "values" ||
+    saved.scope === "metadata"
+  ) {
+    state.scope = saved.scope;
+  }
+  if (typeof saved.columns === "string") state.columns = saved.columns;
+  if (typeof saved.folderFilter === "string") state.folderFilter = saved.folderFilter;
+  if (typeof saved.fileGlobs === "string") state.fileGlobs = saved.fileGlobs;
+  if (typeof saved.respectGitignore === "boolean") state.respectGitignore = saved.respectGitignore;
+  if (typeof saved.searchHidden === "boolean") state.searchHidden = saved.searchHidden;
+  if (typeof saved.noText === "boolean") state.noText = saved.noText;
+  if (typeof saved.allTypes === "boolean") state.allTypes = saved.allTypes;
+  if (typeof saved.searchZip === "boolean") state.searchZip = saved.searchZip;
+  if (typeof saved.maxMatchesPerFile === "number" && saved.maxMatchesPerFile > 0) {
+    state.maxMatchesPerFile = saved.maxMatchesPerFile;
+  }
+  if (typeof saved.filtersExpanded === "boolean") {
+    state.filtersExpanded = saved.filtersExpanded;
+  }
+  if (Array.isArray(saved.excludedFormats)) {
+    state.excludedFormats = new Set(saved.excludedFormats);
+  }
+  if (Array.isArray(saved.excludedDbConnections)) {
+    state.excludedDbConnections = new Set(saved.excludedDbConnections);
+  }
+
+  const isWhere = state.mode === "where";
+  patternModeBtn.classList.toggle("active", !isWhere);
+  whereModeBtn.classList.toggle("active", isWhere);
+  patternModeBtn.setAttribute("aria-selected", String(!isWhere));
+  whereModeBtn.setAttribute("aria-selected", String(isWhere));
+  inputWrap.classList.toggle("hidden", isWhere);
+  whereWrap.classList.toggle("hidden", !isWhere);
+  scopeGroup.classList.toggle("hidden", isWhere);
+  whereHintEl.classList.toggle("hidden", !isWhere);
+  allTypesLabel.classList.toggle("hidden", isWhere);
+
+  searchInput.value = state.pattern;
+  whereColInput.value = state.whereColumn;
+  whereValInput.value = state.whereValue;
+  columnsInput.value = state.columns;
+  folderInput.value = state.folderFilter;
+  globInput.value = state.fileGlobs;
+  maxMatchesInput.value = String(state.maxMatchesPerFile);
+  gitignoreCheckbox.checked = state.respectGitignore;
+  hiddenCheckbox.checked = state.searchHidden;
+  allTypesCheckbox.checked = state.allTypes;
+  searchZipCheckbox.checked = state.searchZip;
+
+  for (const btn of [matchCaseBtn, whereMatchCaseBtn]) {
+    btn.classList.toggle("active", state.matchCase);
+    btn.setAttribute("aria-pressed", String(state.matchCase));
+  }
+  wholeWordBtn.classList.toggle("active", state.matchWholeWord);
+  wholeWordBtn.setAttribute("aria-pressed", String(state.matchWholeWord));
+  regexBtn.classList.toggle("active", state.useRegex);
+  regexBtn.setAttribute("aria-pressed", String(state.useRegex));
+
+  filtersPanel.classList.toggle("hidden", !state.filtersExpanded);
+  filterToggleBtn.classList.toggle("active", state.filtersExpanded);
+  filterToggleBtn.setAttribute("aria-expanded", String(state.filtersExpanded));
+  return true;
+}
+
 function setSearchMode(mode: SearchMode): void {
   if (state.mode === mode) return;
   state.mode = mode;
   const isWhere = mode === "where";
   patternModeBtn.classList.toggle("active", !isWhere);
   whereModeBtn.classList.toggle("active", isWhere);
+  patternModeBtn.setAttribute("aria-selected", String(!isWhere));
+  whereModeBtn.setAttribute("aria-selected", String(isWhere));
   inputWrap.classList.toggle("hidden", isWhere);
   whereWrap.classList.toggle("hidden", !isWhere);
   scopeGroup.classList.toggle("hidden", isWhere);
   whereHintEl.classList.toggle("hidden", !isWhere);
   allTypesLabel.classList.toggle("hidden", isWhere);
   updateFilterToggleIndicator();
+  saveWebviewState();
   if (isWhere) {
     whereColInput.focus();
   } else {
@@ -334,6 +496,7 @@ whereModeBtn.addEventListener("click", () => setSearchMode("where"));
 
 searchInput.addEventListener("input", () => {
   state.pattern = searchInput.value;
+  saveWebviewState();
   scheduleSearch();
 });
 
@@ -351,6 +514,7 @@ searchInput.addEventListener("keydown", (ev) => {
 
 whereColInput.addEventListener("input", () => {
   state.whereColumn = whereColInput.value;
+  saveWebviewState();
   scheduleSearch();
 });
 
@@ -370,6 +534,7 @@ whereColInput.addEventListener("keydown", (ev) => {
 
 whereValInput.addEventListener("input", () => {
   state.whereValue = whereValInput.value;
+  saveWebviewState();
   scheduleSearch();
 });
 
@@ -392,6 +557,7 @@ function toggleMatchCase(): void {
     btn.classList.toggle("active", state.matchCase);
     btn.setAttribute("aria-pressed", String(state.matchCase));
   }
+  saveWebviewState();
   triggerSearchImmediate();
 }
 
@@ -405,24 +571,24 @@ document.addEventListener("click", (ev) => {
     !target?.closest(".formats-popout") &&
     !target?.closest(".formats-btn")
   ) {
-    closeFormatsPopout();
+    closeFormatsPopout(false);
   }
   if (
     state.openSqlPopoutFile &&
     !target?.closest(".sql-popout") &&
     !target?.closest(".sql-popout-trigger")
   ) {
-    closeSqlPopout();
+    closeSqlPopout(false);
   }
 });
 
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") {
     if (state.formatsPopoutOpen) {
-      closeFormatsPopout();
+      closeFormatsPopout(true);
     }
     if (state.openSqlPopoutFile) {
-      closeSqlPopout();
+      closeSqlPopout(true);
     }
   }
 });
@@ -440,6 +606,7 @@ wholeWordBtn.addEventListener("click", () => {
   state.matchWholeWord = !state.matchWholeWord;
   wholeWordBtn.classList.toggle("active", state.matchWholeWord);
   wholeWordBtn.setAttribute("aria-pressed", String(state.matchWholeWord));
+  saveWebviewState();
   triggerSearchImmediate();
 });
 
@@ -447,6 +614,7 @@ regexBtn.addEventListener("click", () => {
   state.useRegex = !state.useRegex;
   regexBtn.classList.toggle("active", state.useRegex);
   regexBtn.setAttribute("aria-pressed", String(state.useRegex));
+  saveWebviewState();
   triggerSearchImmediate();
 });
 
@@ -454,11 +622,14 @@ filterToggleBtn.addEventListener("click", () => {
   state.filtersExpanded = !state.filtersExpanded;
   filtersPanel.classList.toggle("hidden", !state.filtersExpanded);
   filterToggleBtn.classList.toggle("active", state.filtersExpanded);
+  filterToggleBtn.setAttribute("aria-expanded", String(state.filtersExpanded));
+  saveWebviewState();
 });
 
 columnsInput.addEventListener("input", () => {
   state.columns = columnsInput.value;
   updateFilterToggleIndicator();
+  saveWebviewState();
   scheduleSearch();
 });
 
@@ -466,12 +637,14 @@ folderInput.addEventListener("input", () => {
   state.folderFilter = folderInput.value;
   updateFilterToggleIndicator();
   renderBanner();
+  saveWebviewState();
   scheduleSearch();
 });
 
 globInput.addEventListener("input", () => {
   state.fileGlobs = globInput.value;
   updateFilterToggleIndicator();
+  saveWebviewState();
   scheduleSearch();
 });
 
@@ -482,30 +655,35 @@ maxMatchesInput.addEventListener("input", () => {
       ? parsed
       : state.defaultMaxMatchesPerFile;
   updateFilterToggleIndicator();
+  saveWebviewState();
   scheduleSearch();
 });
 
 allTypesCheckbox.addEventListener("change", () => {
   state.allTypes = allTypesCheckbox.checked;
   updateFilterToggleIndicator();
+  saveWebviewState();
   triggerSearchImmediate();
 });
 
 searchZipCheckbox.addEventListener("change", () => {
   state.searchZip = searchZipCheckbox.checked;
   updateFilterToggleIndicator();
+  saveWebviewState();
   triggerSearchImmediate();
 });
 
 gitignoreCheckbox.addEventListener("change", () => {
   state.respectGitignore = gitignoreCheckbox.checked;
   updateFilterToggleIndicator();
+  saveWebviewState();
   triggerSearchImmediate();
 });
 
 hiddenCheckbox.addEventListener("change", () => {
   state.searchHidden = hiddenCheckbox.checked;
   updateFilterToggleIndicator();
+  saveWebviewState();
   triggerSearchImmediate();
 });
 
@@ -585,6 +763,41 @@ function runSearch(trigger: "debounce" | "immediate" = "immediate"): void {
     return;
   }
 
+  if (
+    fmtFilters.noneSelected &&
+    enabledDbIds.length > 0 &&
+    state.mode === "pattern" &&
+    (state.scope === "values" || state.scope === "metadata")
+  ) {
+    state.searching = false;
+    vscode.postMessage({ type: "cancel", searchId });
+    renderStatus();
+    const hint = el("div", "empty-hint");
+    hint.appendChild(
+      document.createTextNode(
+        "Live DBs do not search Values or Meta in Text mode. "
+      )
+    );
+    const schemaBtn = document.createElement("button");
+    schemaBtn.type = "button";
+    schemaBtn.className = "formats-link-btn";
+    schemaBtn.textContent = "Switch to Schema";
+    schemaBtn.addEventListener("click", () => {
+      state.scope = "schema";
+      updateScopeButtons();
+      saveWebviewState();
+      triggerSearchImmediate();
+    });
+    const whereBtn = document.createElement("button");
+    whereBtn.type = "button";
+    whereBtn.className = "formats-link-btn";
+    whereBtn.textContent = "Switch to Col : Value";
+    whereBtn.addEventListener("click", () => setSearchMode("where"));
+    hint.append(schemaBtn, document.createTextNode(" · "), whereBtn);
+    resultsEl.replaceChildren(hint);
+    return;
+  }
+
   const willQueryDb =
     enabledDbIds.length > 0 &&
     (state.mode !== "where" || trigger === "immediate");
@@ -648,7 +861,44 @@ function cancelSearch(): void {
   renderStatus();
 }
 
+function flushPendingRender(): void {
+  if (renderRafId !== null) {
+    window.cancelAnimationFrame(renderRafId);
+    renderRafId = null;
+  }
+  if (pendingDirtyFiles.size > 0) {
+    const keys = [...pendingDirtyFiles];
+    pendingDirtyFiles.clear();
+    for (const groupKey of keys) {
+      renderOrUpdateFileGroup(groupKey);
+    }
+  }
+  if (pendingWarningsRender) {
+    pendingWarningsRender = false;
+    renderWarnings();
+  }
+  if (pendingStatusRender) {
+    pendingStatusRender = false;
+    renderStatus();
+  }
+}
+
+function scheduleRenderFlush(): void {
+  if (renderRafId !== null) return;
+  renderRafId = window.requestAnimationFrame(() => {
+    renderRafId = null;
+    flushPendingRender();
+  });
+}
+
 function resetResults(): void {
+  if (renderRafId !== null) {
+    window.cancelAnimationFrame(renderRafId);
+    renderRafId = null;
+  }
+  pendingDirtyFiles.clear();
+  pendingWarningsRender = false;
+  pendingStatusRender = false;
   state.files.clear();
   state.fileOrder = [];
   state.warnings = [];
@@ -693,35 +943,46 @@ function applyDbStatus(dbStatus: DbProviderStatus, resetExcluded: boolean): void
 function handleHostMessage(msg: HostToWebviewMessage): void {
   switch (msg.type) {
     case "init": {
-      state.respectGitignore = msg.defaults.respectGitignore;
       state.defaultRespectGitignore = msg.defaults.respectGitignore;
-      state.searchHidden = msg.defaults.searchHidden;
       state.defaultSearchHidden = msg.defaults.searchHidden;
-      state.maxMatchesPerFile = msg.defaults.maxMatchesPerFile;
       state.defaultMaxMatchesPerFile = msg.defaults.maxMatchesPerFile;
-      state.noText = msg.defaults.noText;
-      state.allTypes = msg.defaults.allTypes;
       state.defaultAllTypes = msg.defaults.allTypes;
-      state.searchZip = msg.defaults.searchZip;
       state.defaultSearchZip = msg.defaults.searchZip;
       state.formats =
         msg.defaults.formats.length > 0
           ? msg.defaults.formats
           : [...DEFAULT_FORMAT_SPECS];
-      state.excludedFormats = new Set(msg.defaults.excludeFormats);
-      gitignoreCheckbox.checked = msg.defaults.respectGitignore;
-      hiddenCheckbox.checked = msg.defaults.searchHidden;
-      maxMatchesInput.value = String(msg.defaults.maxMatchesPerFile);
-      allTypesCheckbox.checked = msg.defaults.allTypes;
-      searchZipCheckbox.checked = msg.defaults.searchZip;
+      didRestoreWebviewState = restoreWebviewState();
+      if (!didRestoreWebviewState) {
+        state.respectGitignore = msg.defaults.respectGitignore;
+        state.searchHidden = msg.defaults.searchHidden;
+        state.maxMatchesPerFile = msg.defaults.maxMatchesPerFile;
+        state.noText = msg.defaults.noText;
+        state.allTypes = msg.defaults.allTypes;
+        state.searchZip = msg.defaults.searchZip;
+        state.excludedFormats = new Set(msg.defaults.excludeFormats);
+        gitignoreCheckbox.checked = msg.defaults.respectGitignore;
+        hiddenCheckbox.checked = msg.defaults.searchHidden;
+        maxMatchesInput.value = String(msg.defaults.maxMatchesPerFile);
+        allTypesCheckbox.checked = msg.defaults.allTypes;
+        searchZipCheckbox.checked = msg.defaults.searchZip;
+      } else {
+        const validFormats = new Set(state.formats.map((f) => f.id));
+        for (const id of [...state.excludedFormats]) {
+          if (!validFormats.has(id)) {
+            state.excludedFormats.delete(id);
+          }
+        }
+      }
       state.hasWorkspace = msg.hasWorkspace;
       state.binaryAvailable = msg.binaryAvailable;
       state.binaryInfo = msg.binaryInfo;
-      applyDbStatus(msg.dbStatus, true);
+      applyDbStatus(msg.dbStatus, !didRestoreWebviewState);
       updateFilterToggleIndicator();
       updateScopeButtons();
       renderBanner();
       renderStatus();
+      saveWebviewState();
       break;
     }
 
@@ -732,6 +993,24 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
       if (msg.hasWorkspace && hasActiveQuery()) {
         triggerSearchImmediate();
       }
+      break;
+    }
+
+    case "binaryStatusUpdated": {
+      state.binaryAvailable = msg.binaryAvailable;
+      state.binaryInfo = msg.binaryInfo;
+      if (msg.formats && msg.formats.length > 0) {
+        state.formats = msg.formats;
+      }
+      if (
+        msg.binaryAvailable &&
+        /dripgrep|binary/i.test(state.errorMessage)
+      ) {
+        state.errorMessage = "";
+      }
+      updateFormatsButton();
+      renderBanner();
+      renderStatus();
       break;
     }
 
@@ -749,7 +1028,11 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
         state.filtersExpanded = true;
         filtersPanel.classList.remove("hidden");
         filterToggleBtn.classList.add("active");
+        filterToggleBtn.setAttribute("aria-expanded", "true");
       }
+      saveWebviewState();
+      renderBanner();
+      renderStatus();
       if (hasActiveQuery()) {
         triggerSearchImmediate();
       }
@@ -760,6 +1043,8 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
       state.mode = "where";
       patternModeBtn.classList.remove("active");
       whereModeBtn.classList.add("active");
+      patternModeBtn.setAttribute("aria-selected", "false");
+      whereModeBtn.setAttribute("aria-selected", "true");
       inputWrap.classList.add("hidden");
       whereWrap.classList.remove("hidden");
       scopeGroup.classList.add("hidden");
@@ -770,8 +1055,18 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
       state.whereValue = msg.value;
       whereColInput.value = msg.column;
       whereValInput.value = msg.value;
-      whereValInput.focus();
-      triggerSearchImmediate();
+      saveWebviewState();
+      if (!msg.column) {
+        whereColInput.focus();
+      } else {
+        whereValInput.focus();
+      }
+      if (hasActiveQuery()) {
+        triggerSearchImmediate();
+      } else {
+        renderStatus();
+        renderResultsEmptyHint();
+      }
       break;
     }
 
@@ -779,6 +1074,8 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
       state.mode = "pattern";
       patternModeBtn.classList.add("active");
       whereModeBtn.classList.remove("active");
+      patternModeBtn.setAttribute("aria-selected", "true");
+      whereModeBtn.setAttribute("aria-selected", "false");
       inputWrap.classList.remove("hidden");
       whereWrap.classList.add("hidden");
       scopeGroup.classList.remove("hidden");
@@ -789,9 +1086,13 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
       state.useRegex = false;
       regexBtn.classList.toggle("active", false);
       regexBtn.setAttribute("aria-pressed", "false");
+      state.matchWholeWord = false;
+      wholeWordBtn.classList.toggle("active", false);
+      wholeWordBtn.setAttribute("aria-pressed", "false");
       state.pattern = msg.pattern;
       searchInput.value = msg.pattern;
       updateFilterToggleIndicator();
+      saveWebviewState();
       searchInput.focus();
       triggerSearchImmediate();
       break;
@@ -823,6 +1124,7 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
 
     case "searchFinished": {
       if (msg.searchId !== state.activeSearchId) return;
+      flushPendingRender();
       state.searching = false;
       state.durationMs = msg.durationMs;
       if (msg.exitCode === 2 && msg.stderr) {
@@ -842,6 +1144,7 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
 
     case "searchError": {
       if (msg.searchId !== state.activeSearchId) return;
+      flushPendingRender();
       state.searching = false;
       state.errorMessage = msg.message;
       renderBanner();
@@ -852,9 +1155,6 @@ function handleHostMessage(msg: HostToWebviewMessage): void {
 }
 
 function applyEvents(events: SearchEvent[]): void {
-  const dirtyFiles = new Set<string>();
-  let warningsAdded = false;
-
   for (const event of events) {
     switch (event.type) {
       case "begin": {
@@ -873,6 +1173,12 @@ function applyEvents(events: SearchEvent[]): void {
             collapsedTables: new Set<string>(),
             done: false,
             truncated: false,
+            containerEl: null,
+            matchListEl: null,
+            countBadgeEl: null,
+            renderedCount: 0,
+            renderedTruncated: false,
+            renderedTableGrouped: false,
           });
         } else {
           existing.format = event.format;
@@ -895,6 +1201,12 @@ function applyEvents(events: SearchEvent[]): void {
             collapsedTables: new Set<string>(),
             done: false,
             truncated: false,
+            containerEl: null,
+            matchListEl: null,
+            countBadgeEl: null,
+            renderedCount: 0,
+            renderedTruncated: false,
+            renderedTableGrouped: false,
           };
           state.files.set(key, group);
         }
@@ -903,7 +1215,7 @@ function applyEvents(events: SearchEvent[]): void {
         }
         group.matches.push(event);
         state.totalMatches += 1;
-        dirtyFiles.add(key);
+        pendingDirtyFiles.add(key);
         break;
       }
 
@@ -918,7 +1230,7 @@ function applyEvents(events: SearchEvent[]): void {
             (event.stats.metadata_matches ?? 0);
           if (totalInFile >= state.maxMatchesPerFile) {
             group.truncated = true;
-            dirtyFiles.add(key);
+            pendingDirtyFiles.add(key);
           }
         }
         break;
@@ -926,19 +1238,14 @@ function applyEvents(events: SearchEvent[]): void {
 
       case "warning": {
         state.warnings.push(event);
-        warningsAdded = true;
+        pendingWarningsRender = true;
         break;
       }
     }
   }
 
-  for (const groupKey of dirtyFiles) {
-    renderOrUpdateFileGroup(groupKey);
-  }
-  if (warningsAdded) {
-    renderWarnings();
-  }
-  renderStatus();
+  pendingStatusRender = true;
+  scheduleRenderFlush();
 }
 
 // --- Rendering ---
@@ -956,9 +1263,24 @@ function updateFilterToggleIndicator(): void {
   filterToggleBtn.classList.toggle("has-active-filters", hasActive);
 }
 
+function isDbOnlyMode(): boolean {
+  return (
+    computeFormatFilters(state.formats, [...state.excludedFormats]).noneSelected &&
+    getEnabledDbConnections().length > 0
+  );
+}
+
 function updateScopeButtons(): void {
+  const dbOnly = isDbOnlyMode();
   for (const [scope, btn] of scopeButtons.entries()) {
-    btn.classList.toggle("active", scope === state.scope);
+    const active = scope === state.scope;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-checked", String(active));
+    const dbUnavailable = dbOnly && (scope === "values" || scope === "metadata");
+    btn.classList.toggle("db-unavailable", dbUnavailable);
+    btn.title = dbUnavailable
+      ? "Local file formats are disabled — live DBs search schemas in Text mode or rows in Col : Value mode"
+      : "";
   }
   switch (state.scope) {
     case "schema":
@@ -974,6 +1296,7 @@ function updateScopeButtons(): void {
       searchInput.placeholder = "Search data (schema & text values)";
       break;
   }
+  renderDbModeHint();
 }
 
 function isUsingDefaultFormats(): boolean {
@@ -1001,13 +1324,17 @@ function updateFormatsButton(): void {
     !isDefault || enabledDbCount > 0 || state.formatsPopoutOpen
   );
   formatsBtn.setAttribute("aria-expanded", String(state.formatsPopoutOpen));
+  updateScopeButtons();
 }
 
-function closeFormatsPopout(): void {
+function closeFormatsPopout(restoreFocus = false): void {
   if (!state.formatsPopoutOpen) return;
   state.formatsPopoutOpen = false;
   formatsPopout.classList.add("hidden");
   updateFormatsButton();
+  if (restoreFocus) {
+    formatsBtn.focus();
+  }
 }
 
 function renderFormatsPopout(): void {
@@ -1528,13 +1855,20 @@ function formatColumnLabel(column: string, fieldPath?: string): string {
     : `${column}.${fieldPath}`;
 }
 
-function closeSqlPopout(): void {
+function closeSqlPopout(restoreFocus = false): void {
   const prevFile = state.openSqlPopoutFile;
-  if (!prevFile && !state.openSqlPopoutKey) return;
+  const prevKey = state.openSqlPopoutKey;
+  if (!prevFile && !prevKey) return;
   state.openSqlPopoutFile = null;
   state.openSqlPopoutKey = null;
   if (prevFile) {
-    renderOrUpdateFileGroup(prevFile);
+    renderOrUpdateFileGroup(prevFile, true);
+  }
+  if (restoreFocus && prevKey) {
+    const trigger = resultsEl.querySelector<HTMLButtonElement>(
+      `.sql-popout-trigger[data-popout-key="${CSS.escape(prevKey)}"]`
+    );
+    trigger?.focus();
   }
 }
 
@@ -1613,6 +1947,7 @@ function renderSqlPopout(
       whereValue: state.whereValue,
       useRegex: state.useRegex,
       matchCase: state.matchCase,
+      matchWholeWord: state.matchWholeWord,
     });
   });
 
@@ -1637,6 +1972,7 @@ function renderSqlPopout(
       whereValue: state.whereValue,
       useRegex: state.useRegex,
       matchCase: state.matchCase,
+      matchWholeWord: state.matchWholeWord,
     });
   });
 
@@ -1648,7 +1984,8 @@ function renderSqlPopout(
   if (hasValueMatches && !isRemoteDb) {
     const fullSec = el("div", "sql-popout-section");
     const fullHeader = el("div", "sql-popout-title", "Full-file filter (uncapped)");
-    const isRegexNote = state.mode === "pattern" && state.useRegex;
+    const isRegexNote =
+      state.mode === "pattern" && (state.useRegex || state.matchWholeWord);
     const fullMeta = el(
       "div",
       isRegexNote ? "sql-popout-note warn" : "sql-popout-note",
@@ -1680,6 +2017,7 @@ function renderSqlPopout(
         whereValue: state.whereValue,
         useRegex: state.useRegex,
         matchCase: state.matchCase,
+        matchWholeWord: state.matchWholeWord,
       });
     });
 
@@ -1704,6 +2042,7 @@ function renderSqlPopout(
         whereValue: state.whereValue,
         useRegex: state.useRegex,
         matchCase: state.matchCase,
+        matchWholeWord: state.matchWholeWord,
       });
     });
 
@@ -1742,6 +2081,7 @@ function buildOpenMatchesButton(
       whereValue: state.whereValue,
       useRegex: state.useRegex,
       matchCase: state.matchCase,
+      matchWholeWord: state.matchWholeWord,
     });
   });
   return btn;
@@ -1765,6 +2105,9 @@ function buildSqlAndOpenActions(
   sqlPopBtn.className = isPopOpen
     ? "action-pill sql-popout-trigger active"
     : "action-pill sql-popout-trigger";
+  sqlPopBtn.dataset.popoutKey = popoutKey;
+  sqlPopBtn.setAttribute("aria-haspopup", "dialog");
+  sqlPopBtn.setAttribute("aria-expanded", String(isPopOpen));
   sqlPopBtn.textContent = "SQL ▾";
   sqlPopBtn.title = "SQL options (exact matched rows vs. full-file filter)";
   sqlPopBtn.addEventListener("click", () => {
@@ -1777,9 +2120,9 @@ function buildSqlAndOpenActions(
       state.openSqlPopoutFile = groupKey;
     }
     if (prevFile && prevFile !== groupKey) {
-      renderOrUpdateFileGroup(prevFile);
+      renderOrUpdateFileGroup(prevFile, true);
     }
-    renderOrUpdateFileGroup(groupKey);
+    renderOrUpdateFileGroup(groupKey, true);
   });
   actions.appendChild(sqlPopBtn);
 
@@ -1795,7 +2138,7 @@ function buildSqlAndOpenActions(
   return actions;
 }
 
-function renderOrUpdateFileGroup(groupKey: string): void {
+function renderOrUpdateFileGroup(groupKey: string, forceRebuild = false): void {
   const group = state.files.get(groupKey);
   if (!group || group.matches.length === 0) return;
 
@@ -1804,13 +2147,39 @@ function renderOrUpdateFileGroup(groupKey: string): void {
     resultsEl.replaceChildren();
   }
 
-  let container = resultsEl.querySelector<HTMLElement>(
-    `[data-file="${CSS.escape(groupKey)}"]`
-  );
+  let container = group.containerEl;
   if (!container) {
     container = el("div", "file-group");
     container.dataset.file = groupKey;
+    group.containerEl = container;
     resultsEl.appendChild(container);
+  }
+
+  const hasTableGrouping = group.matches.some((m) => m.table !== null);
+
+  // Fast incremental append path for streaming flat-file matches
+  if (
+    !forceRebuild &&
+    !group.collapsed &&
+    group.matchListEl &&
+    !hasTableGrouping &&
+    !group.renderedTableGrouped &&
+    group.truncated === group.renderedTruncated &&
+    state.openSqlPopoutKey !== groupKey &&
+    group.matches.length > group.renderedCount
+  ) {
+    const frag = document.createDocumentFragment();
+    for (let i = group.renderedCount; i < group.matches.length; i++) {
+      frag.appendChild(renderMatchRow(group.matches[i], group.format));
+    }
+    group.matchListEl.appendChild(frag);
+    group.renderedCount = group.matches.length;
+    if (group.countBadgeEl) {
+      group.countBadgeEl.textContent = group.truncated
+        ? `${group.matches.length}+`
+        : String(group.matches.length);
+    }
+    return;
   }
 
   container.replaceChildren();
@@ -1820,7 +2189,6 @@ function renderOrUpdateFileGroup(groupKey: string): void {
   const canGenerateArchiveSql =
     isArchive &&
     isZipfsQueryableArchive(group.path, group.format, group.archivePath);
-  const hasTableGrouping = group.matches.some((m) => m.table !== null);
   const hasQueryableMatches = group.matches.some((m) => m.kind !== "metadata");
   const hasValueMatches = group.matches.some((m) => m.kind === "value");
 
@@ -1830,6 +2198,7 @@ function renderOrUpdateFileGroup(groupKey: string): void {
   header.type = "button";
   header.className = "file-header";
   header.title = groupKey;
+  header.setAttribute("aria-expanded", String(!group.collapsed));
 
   let displayName = group.displayName ?? basename(group.path);
   let displayDetail = group.displayDetail ?? dirnameLabel(group.path);
@@ -1848,7 +2217,7 @@ function renderOrUpdateFileGroup(groupKey: string): void {
   header.append(chevron, nameEl, dirEl);
   header.addEventListener("click", () => {
     group.collapsed = !group.collapsed;
-    renderOrUpdateFileGroup(groupKey);
+    renderOrUpdateFileGroup(groupKey, true);
     renderStatus();
   });
 
@@ -1901,6 +2270,7 @@ function renderOrUpdateFileGroup(groupKey: string): void {
   if (group.truncated) {
     countBadge.title = `Results capped at ${state.maxMatchesPerFile} matches for this file — increase maxMatchesPerFile in filters (⋯) to see more.`;
   }
+  group.countBadgeEl = countBadge;
 
   headerRow.append(header, actions, formatBadge, countBadge);
   container.appendChild(headerRow);
@@ -1923,15 +2293,26 @@ function renderOrUpdateFileGroup(groupKey: string): void {
     );
   }
 
-  if (group.collapsed) return;
+  group.renderedCount = group.matches.length;
+  group.renderedTruncated = group.truncated;
+  group.renderedTableGrouped = hasTableGrouping;
+
+  if (group.collapsed) {
+    group.matchListEl = null;
+    return;
+  }
 
   if (!hasTableGrouping) {
     const list = el("div", "match-list");
+    const frag = document.createDocumentFragment();
     for (const match of group.matches) {
-      list.appendChild(renderMatchRow(match, group.format));
+      frag.appendChild(renderMatchRow(match, group.format));
     }
+    list.appendChild(frag);
+    group.matchListEl = list;
     container.appendChild(list);
   } else {
+    group.matchListEl = null;
     // Group multi-table results (`sqlite`, `duckdb`, `xlsx`, DB) as File -> Table -> Matches
     const byTable = new Map<string, MatchEvent[]>();
     for (const match of group.matches) {
@@ -1979,13 +2360,14 @@ function renderOrUpdateFileGroup(groupKey: string): void {
 
         if (hasChildren) {
           tableBtn.title = `Toggle ${objLabel} ${tableName}`;
+          tableBtn.setAttribute("aria-expanded", String(!isTableCollapsed));
           tableBtn.addEventListener("click", () => {
             if (group.collapsedTables.has(tableName)) {
               group.collapsedTables.delete(tableName);
             } else {
               group.collapsedTables.add(tableName);
             }
-            renderOrUpdateFileGroup(groupKey);
+            renderOrUpdateFileGroup(groupKey, true);
             renderStatus();
           });
         } else {
@@ -2340,14 +2722,26 @@ function shortPath(filePath: string): string {
   return dir ? `${dir}/${name}` : name;
 }
 
+function utf8ByteLengthOfCodePoint(cp: number): number {
+  if (cp <= 0x7f) return 1;
+  if (cp <= 0x7ff) return 2;
+  if (cp <= 0xffff) return 3;
+  return 4;
+}
+
 /**
- * Convert Rust UTF-8 byte spans into JS UTF-16 code-unit spans.
+ * Convert Rust UTF-8 byte spans into JS UTF-16 code-unit spans without per-char TextEncoder allocations.
  */
 function utf8SpansToUtf16(text: string, spans: MatchSpan[]): MatchSpan[] {
   if (spans.length === 0) return [];
-  const totalBytes = utf8Encoder.encode(text).length;
-  if (totalBytes === text.length) {
-    // Fast path: pure ASCII
+  let hasNonAscii = false;
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) > 0x7f) {
+      hasNonAscii = true;
+      break;
+    }
+  }
+  if (!hasNonAscii) {
     return spans;
   }
 
@@ -2355,10 +2749,13 @@ function utf8SpansToUtf16(text: string, spans: MatchSpan[]): MatchSpan[] {
   byteToChar.set(0, 0);
   let byteOffset = 0;
   let charOffset = 0;
-  for (const ch of text) {
-    byteOffset += utf8Encoder.encode(ch).length;
-    charOffset += ch.length;
+  for (let i = 0; i < text.length; ) {
+    const cp = text.codePointAt(i)!;
+    const charStep = cp > 0xffff ? 2 : 1;
+    byteOffset += utf8ByteLengthOfCodePoint(cp);
+    charOffset += charStep;
     byteToChar.set(byteOffset, charOffset);
+    i += charStep;
   }
 
   return spans.map((s) => ({
