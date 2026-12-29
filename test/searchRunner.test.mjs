@@ -1069,7 +1069,7 @@ test("SearchRunner isolates stale child on searchId reuse and bounds stderrBuffe
         process.execPath,
         [
           "-e",
-          "console.log(JSON.stringify({ type: 'warning', path: '/fresh', message: 'fresh' })); process.stderr.write('x'.repeat(100000)); process.exit(2);",
+          "console.log(JSON.stringify({ type: 'warning', path: '/fresh', message: 'fresh' })); process.stderr.write('x'.repeat(100000), () => process.exit(2));",
         ],
         999,
         {
