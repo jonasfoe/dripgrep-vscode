@@ -11,6 +11,7 @@ export interface ResolvedBinary {
 export interface ResolveBinaryResult {
   resolved: ResolvedBinary | null;
   searched: string[];
+  configuredPathInvalid?: string;
 }
 
 function isExecutableFile(candidate: string, platform: NodeJS.Platform): boolean {
@@ -71,6 +72,11 @@ export function resolveBinary(options: ResolveBinaryOptions): ResolveBinaryResul
         searched,
       };
     }
+    return {
+      resolved: null,
+      searched,
+      configuredPathInvalid: configured,
+    };
   }
 
   const binNames = [`dripgrep${ext}`];

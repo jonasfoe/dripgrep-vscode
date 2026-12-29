@@ -17,11 +17,20 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const searchInFolderCmd = vscode.commands.registerCommand(
     "dripgrep.searchInFolder",
-    (uri?: vscode.Uri) => {
+    async (uri?: vscode.Uri) => {
       if (uri?.fsPath) {
         return provider.focusWithFolder(uri.fsPath);
       }
-      return provider.focus();
+      const picked = await vscode.window.showOpenDialog({
+        canSelectFiles: false,
+        canSelectFolders: true,
+        canSelectMany: false,
+        openLabel: "Search Data in Folder",
+      });
+      if (picked && picked[0]?.fsPath) {
+        return provider.focusWithFolder(picked[0].fsPath);
+      }
+      return undefined;
     }
   );
 
@@ -46,9 +55,6 @@ export function activate(context: vscode.ExtensionContext): void {
             ? ""
             : String(arg.value);
       }
-      if (!column.trim()) {
-        return provider.focus();
-      }
       return provider.focusWithWhere(column, value);
     }
   );
@@ -65,9 +71,6 @@ export function activate(context: vscode.ExtensionContext): void {
         } else if (typeof arg.column === "string") {
           pattern = arg.column;
         }
-      }
-      if (!pattern.trim()) {
-        return provider.focus();
       }
       return provider.focusWithSchema(pattern);
     }

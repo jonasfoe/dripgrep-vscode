@@ -1,7 +1,7 @@
 import * as crypto from "crypto";
 import * as path from "path";
 import * as vscode from "vscode";
-import { resolveBinary } from "./binaryResolver";
+import { resolveBinary, type ResolveBinaryResult } from "./binaryResolver";
 import {
   discoverSearchSources,
   type DataSearchSourceApiV1,
@@ -52,6 +52,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
   private dbConnSub: vscode.Disposable | null = null;
   private readonly extChangeSub: vscode.Disposable;
   private readonly workspaceFoldersSub: vscode.Disposable;
+  private readonly configChangeSub: vscode.Disposable;
 
   constructor(private readonly context: vscode.ExtensionContext) {
     this.extChangeSub = vscode.extensions.onDidChange(() => {
@@ -68,6 +69,40 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
         }
       }
     );
+    this.configChangeSub = vscode.workspace.onDidChangeConfiguration(
+      (event) => {
+        if (event.affectsConfiguration("dripgrep.binaryPath") && this.isWebviewReady) {
+          void this.refreshBinaryStatusAndNotify();
+        }
+      }
+    );
+  }
+
+  private formatBinaryUnavailableMessage(binResult: ResolveBinaryResult): string {
+    if (binResult.configuredPathInvalid) {
+      return `Configured dripgrep.binaryPath "${binResult.configuredPathInvalid}" is not an executable file. Update or clear dripgrep.binaryPath in Settings.`;
+    }
+    return "dripgrep binary not found. Set dripgrep.binaryPath or install dripgrep on PATH.";
+  }
+
+  private async refreshBinaryStatusAndNotify(): Promise<void> {
+    if (!this.isWebviewReady) return;
+    const cfg = this.getConfig();
+    const binResult = resolveBinary({
+      configuredPath: cfg.binaryPath,
+      extensionPath: this.context.extensionPath,
+    });
+    const formats = binResult.resolved
+      ? await querySupportedFormats(binResult.resolved.command)
+      : undefined;
+    this.postMessage({
+      type: "binaryStatusUpdated",
+      binaryAvailable: binResult.resolved !== null,
+      binaryInfo: binResult.resolved
+        ? `${binResult.resolved.command} (${binResult.resolved.source})`
+        : this.formatBinaryUnavailableMessage(binResult),
+      formats,
+    });
   }
 
   public resolveWebviewView(webviewView: vscode.WebviewView): void {
@@ -93,7 +128,10 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
     });
 
     webviewView.webview.onDidReceiveMessage((msg: WebviewToHostMessage) => {
-      void this.handleMessage(msg);
+      void this.handleMessage(msg).catch((err: unknown) => {
+        const detail = err instanceof Error ? err.message : String(err);
+        void vscode.window.showErrorMessage(`DripGrep: ${detail}`);
+      });
     });
   }
 
@@ -116,10 +154,6 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
 
   public async focusWithWhere(column: string, value: string): Promise<void> {
     const cleanCol = column.trim();
-    if (!cleanCol) {
-      await this.focus();
-      return;
-    }
     this.pendingSchemaQuery = undefined;
     if (this.isWebviewReady) {
       this.postMessage({ type: "setWhereQuery", column: cleanCol, value });
@@ -131,10 +165,6 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
 
   public async focusWithSchema(pattern: string): Promise<void> {
     const cleanPattern = pattern.trim();
-    if (!cleanPattern) {
-      await this.focus();
-      return;
-    }
     this.pendingWhereQuery = undefined;
     if (this.isWebviewReady) {
       this.postMessage({ type: "setSchemaQuery", pattern: cleanPattern });
@@ -149,6 +179,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
     this.dbConnSub?.dispose();
     this.extChangeSub.dispose();
     this.workspaceFoldersSub.dispose();
+    this.configChangeSub.dispose();
   }
 
   private cancelActiveSearch(): void {
@@ -314,7 +345,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
           binaryAvailable: binResult.resolved !== null,
           binaryInfo: binResult.resolved
             ? `${binResult.resolved.command} (${binResult.resolved.source})`
-            : "dripgrep binary not found. Set dripgrep.binaryPath or install dripgrep on PATH.",
+            : this.formatBinaryUnavailableMessage(binResult),
           dbStatus,
         });
         if (this.pendingFolder !== undefined) {
@@ -520,6 +551,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
               pattern: msg.pattern,
               useRegex: msg.useRegex,
               matchCase: msg.matchCase,
+              matchWholeWord: msg.matchWholeWord,
               mode: sqlMode,
               searchMode: msg.searchMode,
               whereValue: msg.whereValue,
@@ -594,6 +626,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
                 pattern: msg.pattern,
                 useRegex: msg.useRegex,
                 matchCase: msg.matchCase,
+                matchWholeWord: msg.matchWholeWord,
                 mode: msg.mode,
                 searchMode: msg.searchMode,
                 whereValue: msg.whereValue,
@@ -702,8 +735,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
       this.postMessage({
         type: "searchError",
         searchId: request.searchId,
-        message:
-          "Could not locate the `dripgrep` binary. Set `dripgrep.binaryPath` in Settings or add `dripgrep` to PATH.",
+        message: this.formatBinaryUnavailableMessage(binResult),
       });
       return;
     }
@@ -804,6 +836,7 @@ export class DripGrepSearchViewProvider implements vscode.WebviewViewProvider {
                 whereColumn: request.whereColumn,
                 whereValue: request.whereValue,
                 matchCase: request.matchCase,
+                matchWholeWord: request.matchWholeWord,
                 useRegex: request.useRegex,
                 scope: request.scope,
                 columns: cols,

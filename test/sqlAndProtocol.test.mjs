@@ -840,6 +840,66 @@ test("inferArchiveType, isZipfsQueryableArchive, and buildZipfsUri handle .tacoz
   );
 });
 
+test("generateFileSql propagates matchWholeWord and excludes schema-only columns from WHERE", () => {
+  const mixedMatches = [
+    {
+      type: "match",
+      path: "/tmp/users.parquet",
+      table: null,
+      kind: "value",
+      row: 0,
+      column: "note",
+      value: "user id hit",
+      spans: [{ start: 5, end: 7 }],
+    },
+    {
+      type: "match",
+      path: "/tmp/users.parquet",
+      table: null,
+      kind: "schema",
+      column: "user_id",
+      data_type: "Int64",
+      spans: [{ start: 5, end: 7 }],
+    },
+  ];
+
+  // 1. Literal matchWholeWord uses RE2 \b(?:...)\b and marks approximate: true
+  const wholeWord = generateFileSql({
+    path: "/tmp/users.parquet",
+    format: "parquet",
+    matches: mixedMatches,
+    truncated: false,
+    pattern: "id",
+    useRegex: false,
+    matchCase: false,
+    matchWholeWord: true,
+    mode: "full_filter",
+  });
+  assert.ok(wholeWord);
+  assert.equal(wholeWord.approximate, true);
+  assert.match(wholeWord.sql, /SELECT "note", "user_id", \*/);
+  assert.match(wholeWord.sql, /WHERE regexp_matches\(CAST\("note" AS VARCHAR\), '\\b\(\?:id\)\\b', 'i'\);/);
+  assert.doesNotMatch(wholeWord.sql, /WHERE.*user_id/);
+
+  // 2. Full-file WHERE mode pins schema-only column but filters only value-matched column
+  const whereSql = generateFileSql({
+    path: "/tmp/users.parquet",
+    format: "parquet",
+    matches: mixedMatches,
+    truncated: false,
+    pattern: "",
+    useRegex: false,
+    matchCase: true,
+    mode: "full_filter",
+    searchMode: "where",
+    whereValue: "user id hit",
+  });
+  assert.ok(whereSql);
+  assert.match(whereSql.sql, /SELECT "note", "user_id", \*/);
+  assert.match(whereSql.sql, /WHERE CAST\("note" AS VARCHAR\) = 'user id hit';/);
+  assert.doesNotMatch(whereSql.sql, /WHERE.*user_id/);
+});
+
 test("generateMatchSql and generateFileSql emit runnable zip:// SQL for zipfs archives", () => {
   const pqMatch = {
     type: "match",

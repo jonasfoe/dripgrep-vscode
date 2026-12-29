@@ -224,6 +224,7 @@ export type WebviewToHostMessage =
       whereValue?: string;
       useRegex: boolean;
       matchCase: boolean;
+      matchWholeWord?: boolean;
     }
   | {
       type: "copySql";
@@ -241,6 +242,7 @@ export type WebviewToHostMessage =
       whereValue?: string;
       useRegex: boolean;
       matchCase: boolean;
+      matchWholeWord?: boolean;
     }
   | { type: "copyText"; text: string; label: string }
   | { type: "openFile"; path: string }
@@ -273,6 +275,12 @@ export type HostToWebviewMessage =
   | {
       type: "workspaceChanged";
       hasWorkspace: boolean;
+    }
+  | {
+      type: "binaryStatusUpdated";
+      binaryAvailable: boolean;
+      binaryInfo: string;
+      formats?: FormatSpec[];
     }
   | {
       type: "dbSourcesUpdated";

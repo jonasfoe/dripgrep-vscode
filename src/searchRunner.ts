@@ -243,15 +243,15 @@ export function formatUnexpectedExitError(
 
 const FLUSH_INTERVAL_MS = 25;
 const FLUSH_BATCH_SIZE = 50;
+const MAX_STDERR_BYTES = 64 * 1024;
 
 /**
  * Spawns `dripgrep --json`, parses streaming NDJSON events across chunk
  * boundaries, batches UI notifications, and cleanly cancels prior runs.
  */
 export class SearchRunner {
-  private activeSearchId = 0;
+  private runToken = 0;
   private activeChild: ChildProcess | null = null;
-  private cancelledSearchId: number | null = null;
 
   public start(
     command: string,
@@ -261,8 +261,8 @@ export class SearchRunner {
     cwd?: string
   ): void {
     this.cancel();
-    this.activeSearchId = searchId;
-    this.cancelledSearchId = null;
+    const myToken = ++this.runToken;
+    const isStale = (): boolean => this.runToken !== myToken;
 
     const startedAt = Date.now();
     const eventBaseDir = cwd ? path.resolve(cwd) : process.cwd();
@@ -281,6 +281,7 @@ export class SearchRunner {
 
     let stdoutBuffer = "";
     let stderrBuffer = "";
+    let stderrTruncated = false;
     let pendingEvents: SearchEvent[] = [];
     let flushTimer: NodeJS.Timeout | null = null;
     let settled = false;
@@ -291,7 +292,7 @@ export class SearchRunner {
         flushTimer = null;
       }
       if (pendingEvents.length === 0) return;
-      if (this.activeSearchId !== searchId || this.cancelledSearchId === searchId) {
+      if (isStale()) {
         pendingEvents = [];
         return;
       }
@@ -323,7 +324,7 @@ export class SearchRunner {
 
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
-      if (this.activeSearchId !== searchId || this.cancelledSearchId === searchId) {
+      if (isStale()) {
         return;
       }
       stdoutBuffer += chunk;
@@ -338,7 +339,19 @@ export class SearchRunner {
 
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk: string) => {
-      stderrBuffer += chunk;
+      if (stderrTruncated) return;
+      const remaining = MAX_STDERR_BYTES - stderrBuffer.length;
+      if (remaining <= 0) {
+        stderrBuffer += "\n… (stderr truncated)";
+        stderrTruncated = true;
+        return;
+      }
+      if (chunk.length <= remaining) {
+        stderrBuffer += chunk;
+      } else {
+        stderrBuffer += `${chunk.slice(0, remaining)}\n… (stderr truncated)`;
+        stderrTruncated = true;
+      }
     });
 
     child.on("error", (err: Error) => {
@@ -348,7 +361,7 @@ export class SearchRunner {
       if (this.activeChild === child) {
         this.activeChild = null;
       }
-      if (this.cancelledSearchId === searchId || this.activeSearchId !== searchId) {
+      if (isStale()) {
         callbacks.onDone({
           searchId,
           exitCode: null,
@@ -367,8 +380,7 @@ export class SearchRunner {
       if (this.activeChild === child) {
         this.activeChild = null;
       }
-      const cancelled =
-        this.cancelledSearchId === searchId || this.activeSearchId !== searchId;
+      const cancelled = isStale();
       if (!cancelled && stdoutBuffer.trim()) {
         processLine(stdoutBuffer);
         stdoutBuffer = "";
@@ -400,9 +412,7 @@ export class SearchRunner {
   }
 
   public cancel(): void {
-    const prevId = this.activeSearchId;
-    this.cancelledSearchId = prevId;
-    this.activeSearchId += 1;
+    this.runToken += 1;
 
     const child = this.activeChild;
     this.activeChild = null;

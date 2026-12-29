@@ -99,7 +99,7 @@
       },
       {
         "command": "dripgrep.searchInFolder",
-        "title": "Search Data in Folder..."
+        "title": "DripGrep: Search Data in Folder..."
       },
       {
         "command": "dripgrep.searchWhere",

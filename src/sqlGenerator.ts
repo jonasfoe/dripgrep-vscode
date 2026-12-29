@@ -312,6 +312,7 @@ export function generateFileSql(opts: {
   pattern: string;
   useRegex: boolean;
   matchCase: boolean;
+  matchWholeWord?: boolean;
   mode?: "exact" | "full_filter";
   searchMode?: "pattern" | "where";
   whereValue?: string;
@@ -340,8 +341,14 @@ export function generateFileSql(opts: {
   );
 
   const hitColumns: string[] = [];
+  const valueColumns: string[] = [];
   const seenCols = new Set<string>();
+  const seenValueCols = new Set<string>();
   for (const m of valueMatches) {
+    if (!seenValueCols.has(m.column)) {
+      seenValueCols.add(m.column);
+      valueColumns.push(m.column);
+    }
     if (!seenCols.has(m.column)) {
       seenCols.add(m.column);
       hitColumns.push(m.column);
@@ -353,6 +360,7 @@ export function generateFileSql(opts: {
       hitColumns.push(m.column);
     }
   }
+  const filterColumns = valueColumns.length > 0 ? valueColumns : hitColumns;
 
   const effectiveTable =
     valueMatches[0]?.table ??
@@ -396,7 +404,7 @@ export function generateFileSql(opts: {
     const selectList = buildPinnedSelect(hitColumns);
     if (opts.searchMode === "where") {
       const rawVal = opts.whereValue ?? valueMatches[0]?.value ?? "";
-      const predicates = hitColumns.map((col) =>
+      const predicates = filterColumns.map((col) =>
         buildTypedEqPredicate(col, rawVal, opts.matchCase)
       );
       return {
@@ -501,7 +509,7 @@ export function generateFileSql(opts: {
   if (opts.searchMode === "where") {
     const rawVal = opts.whereValue ?? "";
     const hasGlob = rawVal.includes("*") || rawVal.includes("?");
-    const predicates = hitColumns.map((col) => {
+    const predicates = filterColumns.map((col) => {
       const expr = `CAST(${quoteIdent(col)} AS VARCHAR)`;
       if (hasGlob) {
         const likePat = rawVal
@@ -531,11 +539,18 @@ export function generateFileSql(opts: {
     };
   }
 
-  const escapedPattern = escapeSqlString(opts.pattern);
+  const escapeRegexForRe2 = (text: string): string =>
+    text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-  const predicates = hitColumns.map((col) => {
+  const useRegexFilter = opts.useRegex || Boolean(opts.matchWholeWord);
+  const effectiveRegex = opts.matchWholeWord
+    ? `\\b(?:${opts.useRegex ? opts.pattern : escapeRegexForRe2(opts.pattern)})\\b`
+    : opts.pattern;
+  const escapedPattern = escapeSqlString(useRegexFilter ? effectiveRegex : opts.pattern);
+
+  const predicates = filterColumns.map((col) => {
     const expr = `CAST(${quoteIdent(col)} AS VARCHAR)`;
-    if (opts.useRegex) {
+    if (useRegexFilter) {
       return opts.matchCase
         ? `regexp_matches(${expr}, ${escapedPattern})`
         : `regexp_matches(${expr}, ${escapedPattern}, 'i')`;
@@ -547,7 +562,7 @@ export function generateFileSql(opts: {
 
   const whereClause = predicates.join("\n   OR ");
 
-  if (opts.useRegex) {
+  if (useRegexFilter) {
     const comment =
       "-- Approximate full-file filter: DuckDB uses RE2 regexp_matches(),\n" +
       "-- which may differ from dripgrep (Rust regex) on Unicode classes (\\w, \\b) or nested types.\n";

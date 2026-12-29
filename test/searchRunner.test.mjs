@@ -1030,3 +1030,67 @@ test("SearchRunner surfaces onError on unexpected non-zero exit code", async () 
     runner.dispose();
   }
 });
+
+test("resolveBinary does not fall back when explicit configuredPath is invalid", () => {
+  const invalid = "/nonexistent/dripgrep-missing-binary";
+  const res = resolveBinary({
+    configuredPath: invalid,
+    extensionPath: vscodeDir,
+    pathEnv: process.env.PATH,
+  });
+  assert.equal(res.resolved, null);
+  assert.equal(res.configuredPathInvalid, invalid);
+});
+
+test("SearchRunner isolates stale child on searchId reuse and bounds stderrBuffer", async () => {
+  const runner = new SearchRunner();
+  try {
+    const eventsSeen = [];
+    const done2 = await new Promise((resolve) => {
+      // Child 1: delayed output reusing searchId = 999
+      runner.start(
+        process.execPath,
+        [
+          "-e",
+          "setTimeout(() => { console.log(JSON.stringify({ type: 'warning', path: '/stale', message: 'stale' })); }, 80);",
+        ],
+        999,
+        {
+          onEvents(_id, evs) {
+            eventsSeen.push(...evs);
+          },
+          onDone() {},
+          onError() {},
+        }
+      );
+
+      // Child 2: immediate output ALSO reusing searchId = 999
+      runner.start(
+        process.execPath,
+        [
+          "-e",
+          "console.log(JSON.stringify({ type: 'warning', path: '/fresh', message: 'fresh' })); process.stderr.write('x'.repeat(100000)); process.exit(2);",
+        ],
+        999,
+        {
+          onEvents(_id, evs) {
+            eventsSeen.push(...evs);
+          },
+          onDone: (res) => resolve(res),
+          onError: (id, msg) => resolve({ searchId: id, stderr: msg, cancelled: false }),
+        }
+      );
+    });
+
+    // Give delayed child 1 time to fire if cancellation didn't isolate it
+    await new Promise((r) => setTimeout(r, 150));
+
+    assert.equal(done2.cancelled, false);
+    assert.ok(eventsSeen.some((e) => e.path === "/fresh"));
+    assert.ok(!eventsSeen.some((e) => e.path === "/stale"), "stale child leaked events on searchId reuse");
+    assert.match(done2.stderr, /stderr truncated/);
+    assert.ok(done2.stderr.length < 70_000, `stderr should be bounded, got ${done2.stderr.length}`);
+  } finally {
+    runner.dispose();
+  }
+});
