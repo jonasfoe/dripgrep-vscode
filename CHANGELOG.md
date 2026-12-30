@@ -7,9 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-29
+
 ### Added
 - **Machine-scoped `dripgrep.mcpExtraRoots` and `dripgrep.mcpAllowAnyPath` settings:** Allows configuring additional `--mcp-root` directories or opting into `--mcp-allow-any-path` (for containerized/externally sandboxed environments) at the machine level; both are ignored in workspace `.vscode/settings.json`.
 - **`.geoparquet` fallback format entry:** Added `.geoparquet` to the built-in Parquet format list so older CLI fallback specs recognize GeoParquet files.
+
+### Changed
+- **Bundled `dripgrep v0.9.0`:** Ships `dripgrep v0.9.0` (`.geoparquet` discovery, `-d`/`--maxdepth` aliases, opt-in `--mcp-allow-any-path`, enforced archive inflation caps, and search/format/MCP hardening).
 
 ### Security
 - **Scoped executable & command settings:** Scoped `dripgrep.binaryPath` to `machine` and `dripgrep.enableMcpServer`, `dripgrep.viewer`, and `dripgrep.viewerByFormat` to `application` (reading global/machine values only so untrusted workspace `.vscode/settings.json` files cannot override binary paths or viewer commands).
