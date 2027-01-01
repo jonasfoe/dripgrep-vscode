@@ -3,14 +3,30 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
+import { test } from "vitest";
+import { resolveBinary } from "../src/binaryResolver";
+import {
+  buildArgs,
+  formatSignalTerminationError,
+  formatSpawnError,
+  formatUnexpectedExitError,
+  querySupportedFormats,
+  SearchRunner,
+  type SearchDoneEvent,
+} from "../src/searchRunner";
+import { computeFormatFilters, DEFAULT_FORMAT_SPECS } from "../src/shared/formats";
+import {
+  collapseOneLayer,
+  expandOneLayer,
+  getTreeFoldCapabilities,
+} from "../src/shared/treeFold";
+import type { SearchEvent } from "../src/shared/types";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const vscodeDir = path.resolve(__dirname, "..");
 
-function crc32(buf) {
+function crc32(buf: Buffer): number {
   let crc = 0xffffffff;
   for (let i = 0; i < buf.length; i++) {
     crc ^= buf[i];
@@ -21,9 +37,9 @@ function crc32(buf) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function writeStoredZip(outPath, files) {
-  const localParts = [];
-  const centralParts = [];
+function writeStoredZip(outPath: string, files: Array<[string, string | Buffer]>): void {
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
   let offset = 0;
   for (const [name, content] of files) {
     const nameBuf = Buffer.from(name, "utf8");
@@ -63,7 +79,7 @@ function writeStoredZip(outPath, files) {
   fs.writeFileSync(outPath, Buffer.concat([...localParts, centralBuf, eocd]));
 }
 
-function createSelfContainedFixtures(dir) {
+function createSelfContainedFixtures(dir: string) {
   const csvPath = path.join(dir, "users.csv");
   fs.writeFileSync(
     csvPath,
@@ -129,22 +145,6 @@ function createSelfContainedFixtures(dir) {
 
   return { csvPath, jsonlPath, sqlitePath, xlsxPath };
 }
-
-const require = createRequire(import.meta.url);
-const {
-  buildArgs,
-  collapseOneLayer,
-  computeFormatFilters,
-  DEFAULT_FORMAT_SPECS,
-  expandOneLayer,
-  formatSignalTerminationError,
-  formatSpawnError,
-  formatUnexpectedExitError,
-  getTreeFoldCapabilities,
-  querySupportedFormats,
-  resolveBinary,
-  SearchRunner,
-} = require(path.join(vscodeDir, "dist", "core.cjs"));
 
 test("buildArgs constructs expected dripgrep CLI flags and -- separator", () => {
   const args = buildArgs(
@@ -466,7 +466,7 @@ test("computeFormatFilters computes -t/-T flags cleanly from defaults and exclus
   );
 });
 
-test("resolveBinary discovers sibling dripgrep/target/debug/dripgrep and explicit configured path", async (t) => {
+test("resolveBinary discovers sibling dripgrep/target/debug/dripgrep and explicit configured path", async (ctx) => {
   const res = resolveBinary({
     configuredPath: "",
     extensionPath: vscodeDir,
@@ -478,7 +478,7 @@ test("resolveBinary discovers sibling dripgrep/target/debug/dripgrep and explici
     if (process.env.DRIPGREP_REQUIRE_CLI === "1") {
       assert.fail(msg);
     }
-    t.skip(msg);
+    ctx.skip(msg);
     return;
   }
   assert.ok(
@@ -499,7 +499,7 @@ test("resolveBinary discovers sibling dripgrep/target/debug/dripgrep and explici
   assert.equal(explicit.resolved?.command, res.resolved.command);
 });
 
-test("SearchRunner streams dripgrep --json events and supports cancellation", async (t) => {
+test("SearchRunner streams dripgrep --json events and supports cancellation", async (ctx) => {
   const { resolved } = resolveBinary({
     configuredPath: "",
     extensionPath: vscodeDir,
@@ -510,7 +510,7 @@ test("SearchRunner streams dripgrep --json events and supports cancellation", as
     if (process.env.DRIPGREP_REQUIRE_CLI === "1") {
       assert.fail(msg);
     }
-    t.skip(msg);
+    ctx.skip(msg);
     return;
   }
 
@@ -518,9 +518,9 @@ test("SearchRunner streams dripgrep --json events and supports cancellation", as
   const fixtures = createSelfContainedFixtures(fixtureDir);
   const runner = new SearchRunner();
   try {
-    const events = [];
+    const events: SearchEvent[] = [];
 
-    const done = await new Promise((resolve, reject) => {
+    const done = await new Promise<SearchDoneEvent>((resolve, reject) => {
       const args = buildArgs(
         {
           searchId: 10,
@@ -559,8 +559,8 @@ test("SearchRunner streams dripgrep --json events and supports cancellation", as
     assert.ok(matches.some((m) => m.kind === "value" && m.value === "Frances"));
 
     // Nested JSONL streaming check (`nested.jsonl` -> field_path: "variance")
-    const nestedEvents = [];
-    const nestedDone = await new Promise((resolve, reject) => {
+    const nestedEvents: SearchEvent[] = [];
+    const nestedDone = await new Promise<SearchDoneEvent>((resolve, reject) => {
       const args = buildArgs(
         {
           searchId: 12,
@@ -590,8 +590,8 @@ test("SearchRunner streams dripgrep --json events and supports cancellation", as
     );
 
     // Typed --where search (`id:42` in generated `users.csv`)
-    const whereEvents = [];
-    const whereDone = await new Promise((resolve, reject) => {
+    const whereEvents: SearchEvent[] = [];
+    const whereDone = await new Promise<SearchDoneEvent>((resolve, reject) => {
       const args = buildArgs(
         {
           searchId: 13,
@@ -628,8 +628,8 @@ test("SearchRunner streams dripgrep --json events and supports cancellation", as
       ["sqlite", fixtures.sqlitePath, "sqlite"],
       ["xlsx", fixtures.xlsxPath, "xlsx"],
     ]) {
-      const evs = [];
-      const doneRes = await new Promise((resolve, reject) => {
+      const evs: SearchEvent[] = [];
+      const doneRes = await new Promise<SearchDoneEvent>((resolve, reject) => {
         const args = buildArgs(
           {
             searchId: 15,
@@ -670,7 +670,7 @@ test("SearchRunner streams dripgrep --json events and supports cancellation", as
     }
 
     // Cancellation test: start a search and cancel immediately
-    const cancelResult = await new Promise((resolve, reject) => {
+    const cancelResult = await new Promise<SearchDoneEvent>((resolve, reject) => {
       const args = buildArgs(
         {
           searchId: 11,
@@ -697,9 +697,9 @@ test("SearchRunner streams dripgrep --json events and supports cancellation", as
     assert.equal(cancelResult.cancelled, true);
 
     // `--all-types` live check against generated SQLite numeric column (skipped by default, found with allTypes: true)
-    const runNum = (allTypes) =>
-      new Promise((resolve, reject) => {
-        const evs = [];
+    const runNum = (allTypes: boolean) =>
+      new Promise<{ res: SearchDoneEvent; evs: SearchEvent[] }>((resolve, reject) => {
+        const evs: SearchEvent[] = [];
         const args = buildArgs(
           {
             searchId: allTypes ? 17 : 16,
@@ -748,12 +748,12 @@ test("collapseOneLayer and expandOneLayer step cleanly across File -> Table -> M
   const mixed = [
     {
       collapsed: false,
-      collapsedTables: new Set(),
+      collapsedTables: new Set<string>(),
       tableNames: ["Customer", "Invoice"],
     },
     {
       collapsed: false,
-      collapsedTables: new Set(),
+      collapsedTables: new Set<string>(),
       tableNames: [],
     },
   ];
@@ -802,7 +802,7 @@ test("collapseOneLayer and expandOneLayer step cleanly across File -> Table -> M
 
   // Single-layer flat files only -> 1 collapse step & 1 expand step
   const flatOnly = [
-    { collapsed: false, collapsedTables: new Set(), tableNames: [] },
+    { collapsed: false, collapsedTables: new Set<string>(), tableNames: [] },
   ];
   assert.equal(getTreeFoldCapabilities(flatOnly).nextCollapseTarget, "sources");
   assert.equal(collapseOneLayer(flatOnly), "sources");
@@ -825,8 +825,8 @@ test("SearchRunner streams chunked NDJSON, captures stderr errors, and cancels v
     '}, 15);',
   ].join("\n");
 
-  const streamedEvents = [];
-  const streamDone = await new Promise((resolve, reject) => {
+  const streamedEvents: SearchEvent[] = [];
+  const streamDone = await new Promise<SearchDoneEvent>((resolve, reject) => {
     runner.start(process.execPath, ["-e", streamScript], 101, {
       onEvents(id, batch) {
         assert.equal(id, 101);
@@ -843,10 +843,15 @@ test("SearchRunner streams chunked NDJSON, captures stderr errors, and cancels v
     streamedEvents.map((e) => e.type),
     ["begin", "match", "end"]
   );
-  assert.equal(streamedEvents[1].value, "Berlin");
+  assert.equal(
+    streamedEvents[1].type === "match" && streamedEvents[1].kind === "value"
+      ? streamedEvents[1].value
+      : undefined,
+    "Berlin"
+  );
 
   // 2. Non-zero exit + stderr capture
-  const errDone = await new Promise((resolve, reject) => {
+  const errDone = await new Promise<SearchDoneEvent>((resolve, reject) => {
     runner.start(
       process.execPath,
       ["-e", 'process.stderr.write("bad regex\\n"); process.exit(2);'],
@@ -864,7 +869,7 @@ test("SearchRunner streams chunked NDJSON, captures stderr errors, and cancels v
   assert.equal(errDone.stderr, "bad regex");
 
   // 3. Cancellation terminates long-running child promptly
-  const cancelDone = await new Promise((resolve, reject) => {
+  const cancelDone = await new Promise<SearchDoneEvent>((resolve, reject) => {
     runner.start(
       process.execPath,
       ["-e", "setInterval(() => {}, 1000);"],
@@ -926,9 +931,9 @@ test("formatSpawnError explains Windows policy/antivirus EPERM and POSIX EACCES"
   );
 });
 
-test("SearchRunner formats EACCES from child error event on non-executable file", async (t) => {
+test("SearchRunner formats EACCES from child error event on non-executable file", async (ctx) => {
   if (process.platform === "win32" || process.getuid?.() === 0) {
-    t.skip("Non-executable mode 0644 EACCES check applies only to non-root POSIX");
+    ctx.skip("Non-executable mode 0644 EACCES check applies only to non-root POSIX");
     return;
   }
 
@@ -939,7 +944,7 @@ test("SearchRunner formats EACCES from child error event on non-executable file"
 
   const runner = new SearchRunner();
   try {
-    const errMessage = await new Promise((resolve, reject) => {
+    const errMessage = await new Promise<string>((resolve, reject) => {
       runner.start(fakeBin, ["--version"], 201, {
         onEvents() {},
         onDone: (res) =>
@@ -985,15 +990,15 @@ test("formatSignalTerminationError and formatUnexpectedExitError surface platfor
   assert.equal(genericExit, "/path/dripgrep exited unexpectedly with code 126.");
 });
 
-test("SearchRunner surfaces onError on SIGKILL termination", async (t) => {
+test("SearchRunner surfaces onError on SIGKILL termination", async (ctx) => {
   if (process.platform === "win32") {
-    t.skip("POSIX SIGKILL test does not apply on win32");
+    ctx.skip("POSIX SIGKILL test does not apply on win32");
     return;
   }
 
   const runner = new SearchRunner();
   try {
-    const errMessage = await new Promise((resolve, reject) => {
+    const errMessage = await new Promise<string>((resolve, reject) => {
       runner.start(
         process.execPath,
         ["-e", "process.kill(process.pid, 'SIGKILL');"],
@@ -1016,7 +1021,7 @@ test("SearchRunner surfaces onError on SIGKILL termination", async (t) => {
 test("SearchRunner surfaces onError on unexpected non-zero exit code", async () => {
   const runner = new SearchRunner();
   try {
-    const errMessage = await new Promise((resolve, reject) => {
+    const errMessage = await new Promise<string>((resolve, reject) => {
       runner.start(process.execPath, ["-e", "process.exit(126);"], 203, {
         onEvents() {},
         onDone: (res) =>
@@ -1045,8 +1050,8 @@ test("resolveBinary does not fall back when explicit configuredPath is invalid",
 test("SearchRunner isolates stale child on searchId reuse and bounds stderrBuffer", async () => {
   const runner = new SearchRunner();
   try {
-    const eventsSeen = [];
-    const done2 = await new Promise((resolve) => {
+    const eventsSeen: SearchEvent[] = [];
+    const done2 = await new Promise<Partial<SearchDoneEvent> & { stderr: string; cancelled: boolean }>((resolve) => {
       // Child 1: delayed output reusing searchId = 999
       runner.start(
         process.execPath,

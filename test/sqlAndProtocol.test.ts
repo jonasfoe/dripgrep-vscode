@@ -1,29 +1,25 @@
 import assert from "node:assert/strict";
-import path from "node:path";
-import test from "node:test";
-import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const vscodeDir = path.resolve(__dirname, "..");
-
-const require = createRequire(import.meta.url);
-const {
+import { test } from "vitest";
+import { getFormatCapabilities } from "../src/capabilities";
+import {
   DATA_SEARCH_SOURCE_PROTOCOL_VERSION,
-  DATA_VIEWER_PROTOCOL_VERSION,
-  DEFAULT_FORMAT_SPECS,
-  buildZipfsUri,
   discoverSearchSources,
-  discoverViewers,
-  fileResultKey,
+} from "../src/dbSourceProtocol";
+import { DEFAULT_FORMAT_SPECS } from "../src/shared/formats";
+import {
+  buildZipfsUri,
   generateFileSql,
   generateMatchSql,
-  getFormatCapabilities,
-  inferArchiveType,
   isRemoteDbFormat,
   isZipfsQueryableArchive,
+} from "../src/sqlGenerator";
+import {
+  DATA_VIEWER_PROTOCOL_VERSION,
+  discoverViewers,
+  fileResultKey,
+  inferArchiveType,
   resolveViewer,
-} = require(path.join(vscodeDir, "dist", "core.cjs"));
+} from "../src/viewerProtocol";
 
 test("getFormatCapabilities separates DuckDB-queryable and search-only formats", () => {
   assert.equal(getFormatCapabilities("parquet").duckdbQueryable, true);
@@ -248,30 +244,30 @@ test("generateMatchSql uses file_row_number + EXCLUDE for Parquet and QUALIFY fo
 test("generateFileSql handles exact row IDs, truncation notes, and RE2 regex caveat", () => {
   const matches = [
     {
-      type: "match",
+      type: "match" as const,
       path: "/tmp/users.parquet",
       table: null,
-      kind: "value",
+      kind: "value" as const,
       row: 41,
       column: "notes",
       value: "Contact via email",
       spans: [{ start: 12, end: 17 }],
     },
     {
-      type: "match",
+      type: "match" as const,
       path: "/tmp/users.parquet",
       table: null,
-      kind: "value",
+      kind: "value" as const,
       row: 2,
       column: "email",
       value: "bob@berlin.de",
       spans: [{ start: 4, end: 10 }],
     },
     {
-      type: "match",
+      type: "match" as const,
       path: "/tmp/users.parquet",
       table: null,
-      kind: "value",
+      kind: "value" as const,
       row: 41,
       column: "email",
       value: "email@berlin.de",
@@ -670,28 +666,28 @@ test("discoverSearchSources discovers dataSearchSource v1 providers and generate
 test("generateFileSql emits plain SELECT * for empty-pattern schema browse and pins matched columns otherwise", () => {
   const schemaMatches = [
     {
-      type: "match",
+      type: "match" as const,
       path: "dripdb://mysql/chinook-1",
       table: "Employee",
-      kind: "schema",
+      kind: "schema" as const,
       column: "EmployeeId",
       data_type: "INT",
       spans: [],
     },
     {
-      type: "match",
+      type: "match" as const,
       path: "dripdb://mysql/chinook-1",
       table: "Employee",
-      kind: "schema",
+      kind: "schema" as const,
       column: "FirstName",
       data_type: "VARCHAR",
       spans: [],
     },
     {
-      type: "match",
+      type: "match" as const,
       path: "dripdb://mysql/chinook-1",
       table: "Employee",
-      kind: "schema",
+      kind: "schema" as const,
       column: "LastName",
       data_type: "VARCHAR",
       spans: [],
@@ -760,10 +756,10 @@ test("fileResultKey separates multi-member archive hits and fallback specs inclu
 
 test("generateMatchSql and generateFileSql handle table/sheet schema matches cleanly", () => {
   const tableMatch = {
-    type: "match",
+    type: "match" as const,
     path: "/tmp/book.xlsx",
     table: "Orders",
-    kind: "table",
+    kind: "table" as const,
     object_type: "sheet",
     spans: [{ start: 0, end: 6 }],
   };
@@ -797,7 +793,6 @@ test("inferArchiveType, isZipfsQueryableArchive, and buildZipfsUri handle .tacoz
   assert.equal(inferArchiveType("/data/bundle.zip"), "zip");
   assert.equal(inferArchiveType("/data/bundle.tar"), "tar");
   assert.equal(inferArchiveType("/data/bundle.tar.gz"), "tar.gz");
-
   assert.equal(
     isZipfsQueryableArchive("/data/bundle.zip", "parquet", ["a/data.parquet"]),
     true
@@ -843,20 +838,20 @@ test("inferArchiveType, isZipfsQueryableArchive, and buildZipfsUri handle .tacoz
 test("generateFileSql propagates matchWholeWord and excludes schema-only columns from WHERE", () => {
   const mixedMatches = [
     {
-      type: "match",
+      type: "match" as const,
       path: "/tmp/users.parquet",
       table: null,
-      kind: "value",
+      kind: "value" as const,
       row: 0,
       column: "note",
       value: "user id hit",
       spans: [{ start: 5, end: 7 }],
     },
     {
-      type: "match",
+      type: "match" as const,
       path: "/tmp/users.parquet",
       table: null,
-      kind: "schema",
+      kind: "schema" as const,
       column: "user_id",
       data_type: "Int64",
       spans: [{ start: 5, end: 7 }],
@@ -902,11 +897,11 @@ test("generateFileSql propagates matchWholeWord and excludes schema-only columns
 
 test("generateMatchSql and generateFileSql emit runnable zip:// SQL for zipfs archives", () => {
   const pqMatch = {
-    type: "match",
+    type: "match" as const,
     path: "/data/eo.tacozip",
     archive_path: ["METADATA/samples.parquet"],
     table: null,
-    kind: "value",
+    kind: "value" as const,
     row: 5,
     column: "city",
     value: "Berlin",
@@ -1071,10 +1066,10 @@ test("Track A regressions: DuckDB multi-schema SQL, remote DB SQL quoting/trunca
   assert.equal(mixedFile.truncated, false);
 
   const manyMatches = Array.from({ length: 55 }, (_, i) => ({
-    type: "match",
+    type: "match" as const,
     path: "dripdb://pg/1",
     table: "items",
-    kind: "value",
+    kind: "value" as const,
     row: i,
     column: "id",
     value: String(i + 1),

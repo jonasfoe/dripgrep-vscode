@@ -3,14 +3,13 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-
+import { test } from "vitest";
 import {
   buildMcpServerSpec,
   DRIPGREP_MCP_LABEL,
   DRIPGREP_MCP_PROVIDER_ID,
-} from "../dist/core.cjs";
+} from "../src/mcpServerSpec";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
@@ -180,14 +179,14 @@ test("package.json declares mcpServerDefinitionProviders, Agents window support,
   assert.equal(pkg.capabilities?.agentsWindow?.supported, true);
 });
 
-test("live stdio MCP smoke test against sibling dripgrep binary (when built)", async (t) => {
+test("live stdio MCP smoke test against sibling dripgrep binary (when built)", async (ctx) => {
   const ext = process.platform === "win32" ? ".exe" : "";
   const candidates = ["release", "debug"].map((profile) =>
     path.resolve(repoRoot, "..", "dripgrep", "target", profile, `dripgrep${ext}`)
   );
   const candidate = candidates.find((p) => fs.existsSync(p));
   if (!candidate) {
-    t.skip("sibling dripgrep binary not built");
+    ctx.skip("sibling dripgrep binary not built");
     return;
   }
 
@@ -205,16 +204,16 @@ test("live stdio MCP smoke test against sibling dripgrep binary (when built)", a
     });
     assert.ok(spec);
 
-    const output = await new Promise((resolve, reject) => {
+    const output = await new Promise<string>((resolve, reject) => {
       const child = spawn(spec.command, spec.args, {
         stdio: ["pipe", "pipe", "pipe"],
       });
       let stdout = "";
       let stderr = "";
-      child.stdout.on("data", (chunk) => {
+      child.stdout.on("data", (chunk: Buffer) => {
         stdout += chunk.toString("utf8");
       });
-      child.stderr.on("data", (chunk) => {
+      child.stderr.on("data", (chunk: Buffer) => {
         stderr += chunk.toString("utf8");
       });
       child.on("error", reject);
@@ -259,11 +258,11 @@ test("live stdio MCP smoke test against sibling dripgrep binary (when built)", a
     assert.equal(lines.length, 3);
     assert.equal(lines[0].result.serverInfo.name, "dripgrep");
     assert.deepEqual(
-      lines[1].result.tools.map((tool) => tool.name),
-      ["catalog", "search", "where"]
+      lines[1].result.tools.map((tool: { name: string }) => tool.name),
+      ["catalog", "head", "search", "where"]
     );
     assert.equal(lines[2].result.isError, false);
-    assert.match(lines[2].result.content[0].text, /people\.csv:\[csv,/);
+    assert.match(lines[2].result.content[0].text, /people\.csv \[csv,/);
     assert.match(lines[2].result.content[0].text, /email \(Utf8\)/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

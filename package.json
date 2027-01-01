@@ -226,16 +226,20 @@
     "watch": "node esbuild.config.js --watch",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.webview.json --noEmit",
     "lint": "oxlint --type-aware --tsconfig tsconfig.json src && oxlint --type-aware --tsconfig tsconfig.webview.json src/webview",
-    "test": "node --test test/*.test.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "package": "npm run build && vsce package",
     "vscode:prepublish": "node esbuild.config.js --production"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
     "@types/vscode": "^1.101.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "^0.28.2",
     "oxlint": "^1.100.0",
     "oxlint-tsgolint": "^7.1.2000",
-    "typescript": "^7.1.2"
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }

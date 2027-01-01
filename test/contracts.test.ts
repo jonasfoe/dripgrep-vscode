@@ -3,21 +3,16 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { test } from "vitest";
+import { getFormatCapabilities } from "../src/capabilities";
+import { computeFormatFilters } from "../src/shared/formats";
+import type { SearchEvent, ValueMatchEvent } from "../src/shared/types";
+import { generateFileSql, generateMatchSql } from "../src/sqlGenerator";
+import { discoverViewers, resolveViewer } from "../src/viewerProtocol";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const vscodeDir = path.resolve(__dirname, "..");
-const require = createRequire(import.meta.url);
-const {
-  computeFormatFilters,
-  discoverViewers,
-  generateFileSql,
-  generateMatchSql,
-  getFormatCapabilities,
-  resolveViewer,
-} = require("../dist/core.cjs");
 
 const GOLDEN_TYPE_LIST = [
   {
@@ -54,30 +49,34 @@ const GOLDEN_TYPE_LIST = [
   },
 ];
 
+const GOLDEN_PQ_MATCH: ValueMatchEvent = {
+  type: "match",
+  path: "/data/users.parquet",
+  table: null,
+  kind: "value",
+  row: 4,
+  column: "email",
+  field_path: "contact.email",
+  value: "alice@example.com",
+  spans: [{ start: 0, end: 5 }],
+};
+
+const GOLDEN_ZIP_MATCH: ValueMatchEvent = {
+  type: "match",
+  path: "/data/bundle.zip",
+  archive_path: ["nested/events.csv"],
+  table: null,
+  kind: "value",
+  row: 1,
+  column: "msg",
+  value: "alice",
+  spans: [{ start: 0, end: 5 }],
+};
+
 const GOLDEN_NDJSON_EVENTS = [
   { type: "begin", path: "/data/users.parquet", format: "parquet" },
-  {
-    type: "match",
-    path: "/data/users.parquet",
-    table: null,
-    kind: "value",
-    row: 4,
-    column: "email",
-    field_path: "contact.email",
-    value: "alice@example.com",
-    spans: [{ start: 0, end: 5 }],
-  },
-  {
-    type: "match",
-    path: "/data/bundle.zip",
-    archive_path: ["nested/events.csv"],
-    table: null,
-    kind: "value",
-    row: 1,
-    column: "msg",
-    value: "alice",
-    spans: [{ start: 0, end: 5 }],
-  },
+  GOLDEN_PQ_MATCH,
+  GOLDEN_ZIP_MATCH,
   {
     type: "warning",
     path: "/data/locked.duckdb",
@@ -129,7 +128,7 @@ test("contracts: golden --type-list --json feeds computeFormatFilters and getFor
 });
 
 test("contracts: golden NDJSON matches generate valid SQL and DataTargetV1 viewer routing", () => {
-  const pqMatch = GOLDEN_NDJSON_EVENTS[1];
+  const pqMatch = GOLDEN_NDJSON_EVENTS[1] as ValueMatchEvent;
   const pqSql = generateMatchSql({
     path: pqMatch.path,
     format: "parquet",
@@ -177,7 +176,6 @@ test("contracts: golden NDJSON matches generate valid SQL and DataTargetV1 viewe
     extensionId: "dripgrep.dripview",
   });
 
-  const zipMatch = GOLDEN_NDJSON_EVENTS[2];
   const zipAction = resolveViewer(
     "csv",
     viewers,
@@ -198,7 +196,7 @@ test("contracts: golden NDJSON matches generate valid SQL and DataTargetV1 viewe
   assert.equal(dataTargetV1.fieldPath, "contact.email");
 });
 
-test("contracts: live sibling dripgrep binary matches expected type-list and NDJSON schemas", (t) => {
+test("contracts: live sibling dripgrep binary matches expected type-list and NDJSON schemas", (ctx) => {
   const exe = process.platform === "win32" ? "dripgrep.exe" : "dripgrep";
   const candidates = [
     path.resolve(vscodeDir, "..", "dripgrep", "target", "debug", exe),
@@ -206,7 +204,7 @@ test("contracts: live sibling dripgrep binary matches expected type-list and NDJ
   ];
   const binPath = candidates.find((p) => fs.existsSync(p));
   if (!binPath) {
-    t.skip("sibling dripgrep binary not built");
+    ctx.skip("sibling dripgrep binary not built");
     return;
   }
 
@@ -214,7 +212,7 @@ test("contracts: live sibling dripgrep binary matches expected type-list and NDJ
     encoding: "utf8",
   });
   assert.equal(listRes.status, 0, listRes.stderr);
-  const specs = JSON.parse(listRes.stdout);
+  const specs = JSON.parse(listRes.stdout) as Array<{ id: string }>;
   assert.ok(Array.isArray(specs) && specs.length > 0);
   for (const spec of specs) {
     const caps = getFormatCapabilities(spec.id);
@@ -236,9 +234,11 @@ test("contracts: live sibling dripgrep binary matches expected type-list and NDJ
       .trim()
       .split(/\r?\n/)
       .filter(Boolean)
-      .map((line) => JSON.parse(line));
+      .map((line) => JSON.parse(line) as SearchEvent);
 
-    const match = events.find((e) => e.type === "match" && e.kind === "value");
+    const match = events.find(
+      (e): e is ValueMatchEvent => e.type === "match" && e.kind === "value"
+    );
     assert.ok(match, "expected live value match event");
     assert.equal(match.column, "name");
     assert.equal(match.row, 0);
