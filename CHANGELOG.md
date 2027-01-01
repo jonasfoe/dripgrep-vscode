@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2027-01-01
+
+### Changed
+- **Bundled `dripgrep v0.9.1`:** Ships `dripgrep v0.9.1` (HDF5/archive/MCP/numeric `--where` security & robustness fixes and updated format parsers).
+
 ### Fixed
 - **SQL generation hardening:** Sanitized newlines and NUL bytes in generated SQL comment headers, validated row indices as non-negative safe integers, and rejected unsafe archive member paths (empty, trailing slashes, `..` traversal, NUL bytes, and `!/` delimiter collisions) when building `zip://` URIs.
 - **CLI search runner & workspace-root hardening:** Bound user-supplied filter values (`--where`, `--column`, `--glob`, `--type`, `--type-not`) with attached `=` syntax so hyphen-prefixed values cannot be parsed as flags, rejected non-finite or `< 1` match/thread limits, ignored malformed NDJSON lines, and treated blank-only workspace folder entries as missing workspace roots.
