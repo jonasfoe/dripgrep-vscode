@@ -779,20 +779,22 @@ describe("CLI arg construction & NDJSON runner (src/searchRunner.ts)", () => {
       });
       assert.match(code42, /exited unexpectedly with code 42/);
 
-      // 6. Uncancelled signal termination -> onError
-      const sigKill = await new Promise<string>((resolve) => {
-        runner.start(
-          process.execPath,
-          ["-e", "process.kill(process.pid, 'SIGKILL')"],
-          6,
-          {
-            onEvents: () => {},
-            onDone: () => resolve("UNEXPECTED_DONE"),
-            onError: (_id, msg) => resolve(msg),
-          }
-        );
-      });
-      assert.match(sigKill, /terminated by signal SIGKILL/);
+      // 6. Uncancelled signal termination -> onError (POSIX only; Windows TerminateProcess exits with code 1 and signal null)
+      if (process.platform !== "win32") {
+        const sigKill = await new Promise<string>((resolve) => {
+          runner.start(
+            process.execPath,
+            ["-e", "process.kill(process.pid, 'SIGKILL')"],
+            6,
+            {
+              onEvents: () => {},
+              onDone: () => resolve("UNEXPECTED_DONE"),
+              onError: (_id, msg) => resolve(msg),
+            }
+          );
+        });
+        assert.match(sigKill, /terminated by signal SIGKILL/);
+      }
     } finally {
       runner.dispose();
     }
