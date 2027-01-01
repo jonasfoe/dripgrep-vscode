@@ -65,7 +65,7 @@ export function buildArgs(
   if (request.mode === "where") {
     const colGlob = (request.whereColumn ?? "").trim();
     const val = request.whereValue ?? "";
-    args.push("--where", `${colGlob}:${val}`);
+    args.push(`--where=${colGlob}:${val}`);
   } else {
     if (!request.useRegex) {
       args.push("-F");
@@ -93,11 +93,11 @@ export function buildArgs(
     .map((c) => c.trim())
     .filter(Boolean);
   for (const col of cols) {
-    args.push("-c", col);
+    args.push(`--column=${col}`);
   }
 
   const maxMatches = request.maxMatchesPerFile ?? options.maxMatchesPerFile;
-  if (maxMatches && maxMatches > 0) {
+  if (typeof maxMatches === "number" && Number.isFinite(maxMatches) && maxMatches >= 1) {
     args.push("-m", String(Math.floor(maxMatches)));
   }
 
@@ -115,7 +115,7 @@ export function buildArgs(
       .map((g) => g.trim())
       .filter(Boolean);
     for (const glob of globs) {
-      args.push("-g", glob);
+      args.push(`--glob=${glob}`);
     }
   }
 
@@ -128,13 +128,13 @@ export function buildArgs(
   }
 
   for (const t of request.includeTypes ?? []) {
-    args.push("-t", t);
+    args.push(`--type=${t}`);
   }
   for (const t of request.excludeTypes ?? []) {
-    args.push("-T", t);
+    args.push(`--type-not=${t}`);
   }
 
-  if (options.threads && options.threads > 0) {
+  if (typeof options.threads === "number" && Number.isFinite(options.threads) && options.threads >= 1) {
     args.push("-j", String(Math.floor(options.threads)));
   }
 
@@ -244,6 +244,19 @@ export function formatUnexpectedExitError(
 const FLUSH_INTERVAL_MS = 25;
 const FLUSH_BATCH_SIZE = 50;
 const MAX_STDERR_BYTES = 64 * 1024;
+const VALID_SEARCH_EVENT_TYPES = new Set(["begin", "match", "warning", "end"]);
+
+function isSearchEvent(value: unknown): value is SearchEvent {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const obj = value as Record<string, unknown>;
+  return (
+    typeof obj.type === "string" &&
+    VALID_SEARCH_EVENT_TYPES.has(obj.type) &&
+    typeof obj.path === "string"
+  );
+}
 
 /**
  * Spawns `dripgrep --json`, parses streaming NDJSON events across chunk
@@ -315,8 +328,11 @@ export class SearchRunner {
       const line = rawLine.trim();
       if (!line) return;
       try {
-        const event = JSON.parse(line) as SearchEvent;
-        pendingEvents.push(normalizeSearchEventPath(event, eventBaseDir));
+        const parsed: unknown = JSON.parse(line);
+        if (!isSearchEvent(parsed)) {
+          return;
+        }
+        pendingEvents.push(normalizeSearchEventPath(parsed, eventBaseDir));
       } catch {
         // Ignore non-JSON noise if any; stderr captures diagnostics.
       }

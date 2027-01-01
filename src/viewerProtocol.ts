@@ -76,9 +76,9 @@ export function discoverViewers(
     if (typeof decl.command !== "string" || !decl.command.trim()) continue;
     if (!Array.isArray(decl.formats)) continue;
 
-    const formats = decl.formats.filter(
-      (f): f is string => typeof f === "string" && f.trim().length > 0
-    );
+    const formats = decl.formats
+      .filter((f): f is string => typeof f === "string" && f.trim().length > 0)
+      .map((f) => f.trim());
     if (formats.length === 0) continue;
 
     const archives = Array.isArray(decl.archives)
@@ -163,8 +163,17 @@ export function resolveViewer(
   prefs: ViewerPreferences,
   options?: { archiveType?: string }
 ): ResolvedViewerAction {
-  const override = prefs.viewerByFormat[format]?.trim();
-  const choice = override || prefs.viewer.trim() || "auto";
+  const viewerByFormat = prefs.viewerByFormat;
+  const rawOverride =
+    viewerByFormat &&
+    typeof viewerByFormat === "object" &&
+    Object.hasOwn(viewerByFormat, format)
+      ? viewerByFormat[format]
+      : undefined;
+  const override = typeof rawOverride === "string" ? rawOverride.trim() : "";
+  const defaultViewer =
+    typeof prefs.viewer === "string" ? prefs.viewer.trim() : "";
+  const choice = override || defaultViewer || "auto";
 
   if (choice.startsWith("command:")) {
     const command = choice.slice("command:".length).trim();

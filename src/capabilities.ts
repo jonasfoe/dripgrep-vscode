@@ -32,10 +32,10 @@ const FORMAT_CAPABILITIES: Record<string, FormatCapabilities> = {
  * Unknown/domain formats default to search-only (`duckdbQueryable: false`).
  */
 export function getFormatCapabilities(format: string): FormatCapabilities {
-  return (
-    FORMAT_CAPABILITIES[format] ?? {
-      duckdbQueryable: false,
-      label: format.replace(/_/g, " "),
-    }
-  );
+  return Object.hasOwn(FORMAT_CAPABILITIES, format)
+    ? FORMAT_CAPABILITIES[format]
+    : {
+        duckdbQueryable: false,
+        label: format.replace(/_/g, " "),
+      };
 }

@@ -21,7 +21,14 @@ export function resolveSearchRoots(
   fallbackCwd?: string
 ): ResolveSearchRootsResult {
   const trimmed = folderFilter.trim();
-  const resolvedFolders = workspaceFolders.map((f) => path.resolve(f));
+  const resolvedFolders = Array.from(
+    new Set(
+      workspaceFolders
+        .map((f) => f.trim())
+        .filter((f) => f.length > 0)
+        .map((f) => path.resolve(f))
+    )
+  );
   const primaryCwd = resolvedFolders[0];
 
   if (!trimmed) {

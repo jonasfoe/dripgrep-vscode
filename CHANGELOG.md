@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **SQL generation hardening:** Sanitized newlines and NUL bytes in generated SQL comment headers, validated row indices as non-negative safe integers, and rejected unsafe archive member paths (empty, trailing slashes, `..` traversal, NUL bytes, and `!/` delimiter collisions) when building `zip://` URIs.
+- **CLI search runner & workspace-root hardening:** Bound user-supplied filter values (`--where`, `--column`, `--glob`, `--type`, `--type-not`) with attached `=` syntax so hyphen-prefixed values cannot be parsed as flags, rejected non-finite or `< 1` match/thread limits, ignored malformed NDJSON lines, and treated blank-only workspace folder entries as missing workspace roots.
+- **MCP server spec hardening:** Validated binary paths and extra root entries (rejecting non-strings, NUL bytes, and flag-like roots starting with `-`) and hashed a structured config object so sentinel names never collide with literal directory names.
+- **Viewer protocol & format lookup safety:** Guarded viewer preference and format capability lookups against `Object.prototype` keys and non-string preference values, and trimmed whitespace around discovered viewer format IDs.
+
 ## [0.7.0] - 2026-12-29
 
 ### Added

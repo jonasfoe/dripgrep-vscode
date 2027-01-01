@@ -11,6 +11,37 @@ const ZIPFS_INNER_FORMATS = new Set<DataFormat>([
   "json",
 ]);
 
+function sanitizeSqlComment(s: string): string {
+  return s.replace(/[\r\n\0]+/g, " ");
+}
+
+function isValidRowIndex(row: unknown): row is number {
+  return typeof row === "number" && Number.isSafeInteger(row) && row >= 0;
+}
+
+function normalizeZipfsMember(memberPath: string): string {
+  return memberPath.replace(/\\/g, "/").replace(/^\/+/, "");
+}
+
+function isSafeZipfsPathPair(filePath: string, memberPath: string): boolean {
+  if (filePath.includes("\0") || memberPath.includes("\0")) {
+    return false;
+  }
+  const normFile = filePath.replace(/\\/g, "/");
+  if (normFile.includes("!/")) {
+    return false;
+  }
+  const normMember = normalizeZipfsMember(memberPath);
+  if (!normMember || normMember.endsWith("/") || normMember.includes("!/")) {
+    return false;
+  }
+  const segments = normMember.split("/");
+  if (segments.some((seg) => seg === "..")) {
+    return false;
+  }
+  return true;
+}
+
 export function isZipfsQueryableArchive(
   filePath: string,
   format: DataFormat,
@@ -23,12 +54,15 @@ export function isZipfsQueryableArchive(
   if (!archiveType || !ZIPFS_ARCHIVE_TYPES.has(archiveType)) {
     return false;
   }
-  return ZIPFS_INNER_FORMATS.has(format);
+  if (!ZIPFS_INNER_FORMATS.has(format)) {
+    return false;
+  }
+  return isSafeZipfsPathPair(filePath, archivePath[0]);
 }
 
 export function buildZipfsUri(archivePath: string, memberPath: string): string {
-  const normArchive = archivePath.replace(/\\/g, "/");
-  const normMember = memberPath.replace(/\\/g, "/").replace(/^\/+/, "");
+  const normArchive = archivePath.replace(/\\/g, "/").replace(/!\//g, "%21/");
+  const normMember = normalizeZipfsMember(memberPath).replace(/!\//g, "%21/");
   return `zip://${normArchive}!/${normMember}`;
 }
 
@@ -43,11 +77,11 @@ function resolveArchiveSource(
   if (!isZipfsQueryableArchive(filePath, format, archivePath)) {
     return null;
   }
-  const member = archivePath[0].replace(/\\/g, "/").replace(/^\/+/, "");
+  const member = normalizeZipfsMember(archivePath[0]);
   return {
     sourcePath: buildZipfsUri(filePath, member),
     headerPrefix:
-      `-- Archive member: ${filePath}!/${member}\n` +
+      `-- Archive member: ${sanitizeSqlComment(filePath)}!/${sanitizeSqlComment(member)}\n` +
       `-- Requires DuckDB zipfs: INSTALL zipfs FROM community; LOAD zipfs; SET zipfs_split = '!/';\n`,
   };
 }
@@ -144,22 +178,22 @@ function buildSourceClause(
       return { header: "", from: `read_json_auto(${escaped})` };
     case "duckdb":
       return {
-        header: `-- Database: ${path}\n`,
+        header: `-- Database: ${sanitizeSqlComment(path)}\n`,
         from: quoteQualifiedTable(table, "duckdb"),
       };
     case "sqlite":
       return {
-        header: `-- SQLite database: ${path} (ATTACH ${escaped} AS db (TYPE sqlite, READ_ONLY); USE db;)\n`,
+        header: `-- SQLite database: ${sanitizeSqlComment(path)} (ATTACH ${sanitizeSqlComment(escaped)} AS db (TYPE sqlite, READ_ONLY); USE db;)\n`,
         from: quoteIdent(table ?? "data"),
       };
     case "mysql":
       return {
-        header: `-- MySQL connection: ${path}\n`,
+        header: `-- MySQL connection: ${sanitizeSqlComment(path)}\n`,
         from: quoteIdent(table ?? "data"),
       };
     case "postgres":
       return {
-        header: `-- Postgres connection: ${path}\n`,
+        header: `-- Postgres connection: ${sanitizeSqlComment(path)}\n`,
         from: quoteQualifiedTable(table, "postgres"),
       };
     case "xlsx":
@@ -273,6 +307,10 @@ export function generateMatchSql(opts: {
     };
   }
 
+  if (!isValidRowIndex(match.row)) {
+    return null;
+  }
+
   const { header, from } = buildSourceClause(
     sourcePath,
     opts.format,
@@ -367,9 +405,9 @@ export function generateFileSql(opts: {
     tableMatches[0]?.table ??
     opts.table;
 
-  const uniqueRows = Array.from(new Set(valueMatches.map((m) => m.row))).sort(
-    (a, b) => a - b
-  );
+  const uniqueRows = Array.from(
+    new Set(valueMatches.map((m) => m.row).filter(isValidRowIndex))
+  ).sort((a, b) => a - b);
 
   // Schema-only file hit: emit plain SELECT * on empty-query browse or table-only match,
   // or pin matched columns first when filtering by pattern/column.

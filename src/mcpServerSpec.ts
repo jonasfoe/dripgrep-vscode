@@ -30,24 +30,32 @@ export interface McpServerSpec {
 export function buildMcpServerSpec(
   input: BuildMcpServerSpecInput
 ): McpServerSpec | null {
-  if (!input.enabled) {
+  if (!input.enabled || typeof input.binaryPath !== "string") {
     return null;
   }
-  const binaryPath = input.binaryPath?.trim();
-  if (!binaryPath) {
+  const binaryPath = input.binaryPath.trim();
+  if (!binaryPath || binaryPath.includes("\0")) {
     return null;
   }
   const seen = new Set<string>();
   const roots: string[] = [];
-  for (const raw of [
-    ...input.workspaceFolders,
-    ...(input.extraRoots ?? []),
-  ]) {
+  const rawFolders = Array.isArray(input.workspaceFolders)
+    ? input.workspaceFolders
+    : [];
+  const rawExtras = Array.isArray(input.extraRoots) ? input.extraRoots : [];
+  for (const raw of [...rawFolders, ...rawExtras]) {
+    if (typeof raw !== "string") continue;
     const trimmed = raw.trim();
-    if (trimmed.length > 0 && !seen.has(trimmed)) {
-      seen.add(trimmed);
-      roots.push(trimmed);
+    if (
+      trimmed.length === 0 ||
+      trimmed.includes("\0") ||
+      trimmed.startsWith("-") ||
+      seen.has(trimmed)
+    ) {
+      continue;
     }
+    seen.add(trimmed);
+    roots.push(trimmed);
   }
 
   const args = ["--mcp"];
@@ -59,11 +67,7 @@ export function buildMcpServerSpec(
     args.push("--mcp-allow-any-path");
   }
 
-  const hashPayload =
-    roots.length > 0 ? [binaryPath, ...roots] : [binaryPath, "dynamic"];
-  if (allowAnyPath) {
-    hashPayload.push("allow-any-path");
-  }
+  const hashPayload = { binaryPath, roots, allowAnyPath };
   const hash = crypto
     .createHash("sha256")
     .update(JSON.stringify(hashPayload))
