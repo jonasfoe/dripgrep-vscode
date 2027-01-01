@@ -10,7 +10,6 @@ import {
 } from "./dbSourceProtocol";
 import { openDataTarget } from "./openResult";
 import {
-  normalizeResourcePath,
   resolveSearchRoots as resolveSearchRootsForFolders,
   type ResolveSearchRootsResult,
 } from "./searchRoots";
